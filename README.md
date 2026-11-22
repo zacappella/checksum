@@ -42,3 +42,18 @@ Safety: rejects absolute/`..` paths, links, and anything under `.git/`; stages t
 touching your tree; refuses to overwrite files with uncommitted local changes (override with `--force`);
 patches are validated with `git apply --check` first. On any failure nothing changes and the download is kept.
 Recommended flow: apply -> `git diff` -> run tests -> commit.
+
+## Starting a Claude session (`scripts/prompt-prep.py`)
+Claude can't see your machine, so each session starts with an uploaded snapshot of the repo.
+
+    python3 scripts/prompt-prep.py                 # snapshot HEAD -> ~/Downloads, print a ready-to-paste prompt
+    python3 scripts/prompt-prep.py --task "..."    # say what you want done (default: first unblocked ROADMAP item)
+    python3 scripts/prompt-prep.py --wip           # also include uncommitted tracked changes as a diff
+    python3 scripts/prompt-prep.py -n              # run all checks only
+    # options: --repo DIR  --out DIR  --copy  --prune  --allow-dirty  --allow-sensitive
+
+It uses `git archive` (tracked files only, so git-ignored data can't leak), then scans the finished archive for
+sensitive file types, credential files, private keys, API tokens, and Luhn-valid card numbers, and refuses to
+produce a snapshot if it finds any (findings never print the secret). Snapshots are named `snap-<repo>-<sha>.tar.gz`
+so they can never match `apply_drop.py`'s `checksum*` auto-discovery. Full loop:
+`prompt-prep` -> upload + paste prompt -> receive patch -> `apply_drop` -> `git diff` -> tests -> commit.
