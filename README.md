@@ -28,3 +28,17 @@ Parses bank/card statement PDFs into signed integer-cent transactions and
 ## Data safety
 Real statements, exports, databases, and credentials are git-ignored (see `.gitignore`).
 Keep them outside the repo and never use real data in tests or fixtures.
+
+## Applying downloaded drops (`scripts/apply_drop.py`)
+Applies a tarball or git patch downloaded from a Claude session, then deletes the download.
+Standard library only; file type is detected from content, not extension.
+
+    python3 scripts/apply_drop.py                 # newest checksum* file in ~/Downloads (asks first)
+    python3 scripts/apply_drop.py path/to/drop    # a specific file
+    python3 scripts/apply_drop.py drop --dry-run  # report only
+    # options: --dest DIR  --strip N  --force  --keep  --yes  --downloads DIR  --glob PATTERN
+
+Safety: rejects absolute/`..` paths, links, and anything under `.git/`; stages the whole archive before
+touching your tree; refuses to overwrite files with uncommitted local changes (override with `--force`);
+patches are validated with `git apply --check` first. On any failure nothing changes and the download is kept.
+Recommended flow: apply -> `git diff` -> run tests -> commit.

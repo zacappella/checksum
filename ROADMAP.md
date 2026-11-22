@@ -34,6 +34,8 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 ### Done
 - [x] PDF statement parser (`checksum/`): config-driven line parser, integer-cent money handling, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe, CLI (`python -m checksum file.pdf --show | --dump-text`). 13 unit tests passing (**synthetic fixtures only**).
 
+- [x] `scripts/apply_drop.py`: applies downloaded tarballs/patches safely and deletes them on success (18 tests).
+
 ### Next up (suggested order)
 - [ ] Real institution configs (blocked: need redacted `--dump-text` output per institution)
 - [ ] CSV/QFX importer (the free non-PDF data path)
@@ -46,6 +48,10 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [ ] Optional: Teller adapter (if approved)
 - [ ] Optional: OCR (Tesseract) for scanned PDFs; local LLM fallback parsing
 
+## Working agreement
+- Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Each session Claude delivers a **git patch** (or full tarball) of its changes; the user runs `python3 scripts/apply_drop.py`, reviews `git diff`, runs tests, commits.
+- Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
+
 ## Open questions
 1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
 2. Which institutions/account types does each partner have? Need redacted statement layouts + a CSV/QFX sample from each.
@@ -53,4 +59,5 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 4. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
 
 ## Session log
+- 2026-11-22 (later): Added `scripts/apply_drop.py` + tests for the download->apply->delete workflow; moved to patch-based delivery.
 - 2026-11-22: Name chosen: **Checksum** (package renamed from `finparse`; added pyproject.toml and .gitignore for the initial commit). Requirements discovery; architecture agreed; built and tested PDF parser with balance validation; documented free-only constraint; created this roadmap.
