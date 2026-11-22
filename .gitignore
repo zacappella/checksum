@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# Real financial data and secrets: NEVER commit these
+data/
+*.pdf
+*.qfx
+*.ofx
+*.csv
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+credentials.json
+token.json
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

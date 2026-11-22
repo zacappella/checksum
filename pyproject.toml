@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "checksum"
+version = "0.1.0"
+description = "Local-first personal finance verifier: reconciles a Google Sheets spending log against real bank data."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pdfplumber>=0.11"]
+
+[project.optional-dependencies]
+dev = ["reportlab>=4"]  # generates synthetic statement PDFs for tests
+
+[tool.setuptools.packages.find]
+include = ["checksum*"]

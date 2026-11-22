@@ -1,0 +1,56 @@
+# Roadmap: Checksum (personal finance verifier)
+
+_Last updated: 2026-11-22. Update this file at the end of every session._
+_Claude has no memory between sessions: start a new session by uploading this file (and the project tarball) and saying "continue from ROADMAP.md"._
+
+## Goal
+Checksum is a local web app that (1) ingests financial data, (2) **verifies that the Google Sheets manual spending log matches real bank activity** (the main QC goal), and (3) analyzes spending history to find ways to save.
+
+## Decisions (settled)
+| Area | Decision |
+|---|---|
+| Language/stack | Python. FastAPI + Jinja + HTMX (server-rendered). SQLite. pandas/DuckDB for analytics. |
+| Hosting | Local only, bound to `127.0.0.1`. Run on demand on a laptop/desktop (no daemon, no scheduler). Still add login, CSRF, Host-header checks. |
+| Cost | **Entirely free.** No paid services. |
+| LLMs | None for parsing: fully local. (Optional later: local model via Ollama.) |
+| Region/accounts | US banks and credit cards only. Two partners; shared and separate accounts. Person attribution is inferred from **account ownership** (each account has an owner: me / partner / joint). |
+| Source of truth | **Bank data is truth.** Sheet is checked against it. Sheets access is read-only; app produces a "fix list", never edits the sheet (revisit write-back later). |
+| Sheet format | One tab per month; one row per transaction: day, amount, category, vendor, etc. **No account column** (so matching is pooled across all accounts). Year/month come from tab name. |
+| Categories | Hybrid: app owns a canonical taxonomy + mapping table from the sheet's labels; unmapped/inconsistent labels go to a cleanup queue; sheet-vs-rule category disagreement is a QC finding. |
+| History | Last few months. Design so history can be extended later (PDF backfill). |
+| Analysis features wanted | Category trends over time; recurring charges / subscription detection; anomaly alerts (unusual charges, price increases); savings opportunities + what-if scenarios. (Budgets-vs-actual not selected.) |
+| Secrets | OS keychain via `keyring`. Encryption at rest: OS full-disk encryption first; SQLCipher optional. Never commit real statements or secrets; real data lives outside the repo. |
+| Google Sheets auth | Prefer a service account with the sheet shared as Viewer (OAuth refresh tokens in "Testing" mode reportedly expire in ~7 days: verify). |
+| Aggregators | SimpleFIN rejected (~$15/yr, not free). Plaid unlikely (free tier appears sandbox-only; unverified). Teller has a free developer tier (100 live connections, needs mTLS cert/key): **optional, pending decision**. |
+| Money | Integer cents, never floats. Sign: negative = money out/purchase, positive = money in. |
+
+## Architecture
+adapters (pdf / csv-qfx / sheets / optional teller) -> raw immutable imports -> normalized tables -> reconciler -> findings -> analytics -> web UI.
+Core tables: `accounts` (with owner), `imports`, `bank_txns`, `sheet_entries` (kept SEPARATE from bank_txns), `matches` (many-to-many with allocated amount, handles splits), `merchants`, `categories`, `category_map`, `rules`, `findings` (status: open/accepted/dismissed, dismissals persist).
+
+Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assignment`) not greedy; exclude credit-card payments and own-account transfers from the bank side; many-to-one for split purchases; cash/ATM as its own bucket; tunable amount tolerance + date window (pending vs posted, tips, refunds); infer the account from the match.
+
+## Status
+### Done
+- [x] PDF statement parser (`checksum/`): config-driven line parser, integer-cent money handling, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe, CLI (`python -m checksum file.pdf --show | --dump-text`). 13 unit tests passing (**synthetic fixtures only**).
+
+### Next up (suggested order)
+- [ ] Real institution configs (blocked: need redacted `--dump-text` output per institution)
+- [ ] CSV/QFX importer (the free non-PDF data path)
+- [ ] SQLite schema + storage layer (Alembic migrations)
+- [ ] Google Sheets reader (service account, column-mapping config, month-tab parsing)
+- [ ] Category taxonomy + sheet-label mapping + cleanup queue
+- [ ] Reconciler: matching, transfer/card-payment detection, findings
+- [ ] Web UI: monthly reconciliation dashboard + review queue
+- [ ] Analytics: category trends, recurring detection, anomalies (robust median/MAD; show confidence given short history), what-if
+- [ ] Optional: Teller adapter (if approved)
+- [ ] Optional: OCR (Tesseract) for scanned PDFs; local LLM fallback parsing
+
+## Open questions
+1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
+2. Which institutions/account types does each partner have? Need redacted statement layouts + a CSV/QFX sample from each.
+3. Sheet details: exact column order/headers, date cell format, sign convention for income vs spending, whether income is tracked, how splits and cash are entered, whether column layout changed across months.
+4. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
+
+## Session log
+- 2026-11-22: Name chosen: **Checksum** (package renamed from `finparse`; added pyproject.toml and .gitignore for the initial commit). Requirements discovery; architecture agreed; built and tested PDF parser with balance validation; documented free-only constraint; created this roadmap.
