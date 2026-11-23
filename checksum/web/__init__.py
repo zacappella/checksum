@@ -2,7 +2,8 @@
 
 Security model (this app shows financial data):
   * binds to 127.0.0.1 only;
-  * a random per-launch access token (in the URL once, then a SameSite=Strict session cookie);
+  * a random access token (in the URL once, then a SameSite=Strict session cookie), kept with its session key in the
+    private data folder so restarts keep the same URL; `serve --new-token` replaces both;
   * Host-header allow-list (blocks DNS rebinding) and Origin check on unsafe methods;
   * CSRF token on every POST;
   * strict Content-Security-Policy (no scripts at all), no-store caching, no cross-origin referrers;
@@ -11,8 +12,11 @@ Security model (this app shows financial data):
 """
 from __future__ import annotations
 
+import calendar
 import hmac
+import json
 import os
+import re
 import secrets
 import sys
 import tempfile
@@ -20,6 +24,7 @@ import threading
 import time
 import webbrowser
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -29,6 +34,7 @@ from ..config import ConfigError, load_sheet_config
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
 from ..money import fmt_cents
+from ..paths import data_dir, ensure_private_dir
 from ..paths import db_path as default_db_path
 from ..sheets import SourceError, build_source, sync_sheet
 from ..store import KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError, suggest_account
@@ -58,7 +64,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
     app.config.update(
-        SECRET_KEY=secret_key or secrets.token_bytes(32),  # per process (per --reload run): sessions die with it
+        SECRET_KEY=secret_key or secrets.token_bytes(32),  # serve passes the stored key; tests get a fresh one
         MAX_CONTENT_LENGTH=max_mb * 1024 * 1024,
         SESSION_COOKIE_NAME="checksum_session",
         SESSION_COOKIE_HTTPONLY=True,
@@ -218,6 +224,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         common["more"] = bool(upload.stmts)
         return render_template("import_done.html", result=result, stmt=stmt, account=account, **common)
 
+    def known_institutions() -> list[str]:
+        return sorted({c.institution for c in ALL_CONFIGS})
+
     @app.route("/accounts", methods=["GET", "POST"])
     def accounts():
         error = None
@@ -231,14 +240,53 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 error = str(e)
         st = store()
         return render_template("accounts.html", accounts=st.accounts(), stats=st.account_stats(), error=error,
-                               kinds=KINDS, owners=OWNERS), (400 if error else 200)
+                               kinds=KINDS, owners=OWNERS, institutions=known_institutions()), (400 if error else 200)
 
     @app.get("/accounts/<int:account_id>")
-    def account_detail(account_id: int):
+    def account_detail(account_id: int, error: str | None = None, saved: bool = False):
         acct = store().account(account_id)
         if acct is None:
             abort(404, "No such account.")
-        return render_template("account.html", account=acct, statements=store().statements(account_id))
+        return render_template("account.html", account=acct, statements=store().statements(account_id),
+                               kinds=KINDS, owners=OWNERS, institutions=known_institutions(), error=error,
+                               saved=saved or request.args.get("saved") == "1"), (400 if error else 200)
+
+    @app.post("/accounts/<int:account_id>/edit")
+    def account_edit(account_id: int):
+        if store().account(account_id) is None:
+            abort(404, "No such account.")
+        f = request.form
+        try:
+            store().update_account(account_id, name=f.get("name", ""), institution=f.get("institution", ""),
+                                   kind=f.get("kind", ""), owner=f.get("owner", ""),
+                                   last4=f.get("last4", "").strip() or None)
+        except StoreError as e:
+            return account_detail(account_id, error=str(e))
+        return redirect(f"/accounts/{account_id}?saved=1")
+
+    @app.get("/review")
+    def review():
+        st = store()
+        months = st.months()
+        month = request.args.get("month") or (months[0] if months else "")
+        m = re.fullmatch(r"(\d{4})-(\d{2})", month)
+        if month and not (m and 1 <= int(m.group(2)) <= 12):
+            abort(400, "Month must look like 2026-07.")
+        try:
+            account_id = int(request.args["account"]) if request.args.get("account") else None
+        except ValueError:
+            abort(400, "Unknown account.")
+        search = request.args.get("q", "").strip()[:100]
+        statements, txns = [], []
+        if m:
+            y, mo = int(m.group(1)), int(m.group(2))
+            first, last = date(y, mo, 1), date(y, mo, calendar.monthrange(y, mo)[1])
+            statements = [s for s in st.month_statements(first, last) if account_id in (None, s["account_id"])]
+            txns = st.month_transactions(first, last, account_id, search or None)
+        return render_template("review.html", months=months, month=month, accounts=st.accounts(), account_id=account_id,
+                               search=search, statements=statements, txns=txns,
+                               money_in=sum(t["amount_cents"] for t in txns if t["amount_cents"] > 0),
+                               money_out=-sum(t["amount_cents"] for t in txns if t["amount_cents"] < 0))
 
     @app.get("/statements/<int:statement_id>")
     def statement_detail(statement_id: int):
@@ -294,10 +342,31 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     return app
 
 
-# --reload: the reloader re-executes the command in a child process on every code change. The parent picks the
-# token and session key once and hands them down here, so an open tab stays signed in across reloads.
-_RELOAD_TOKEN_ENV = "CHECKSUM_RELOAD_TOKEN"
-_RELOAD_SECRET_ENV = "CHECKSUM_RELOAD_SECRET"
+# The access token and session key are kept in the private data folder (readable only by you), so restarting the
+# server, or --reload restarting it on a code change, keeps the same URL and an open tab stays signed in.
+# `serve --new-token` replaces them (signing out every open tab).
+WEB_KEYS_FILE = "web-keys.json"
+
+
+def load_web_keys(new: bool = False) -> tuple[str, bytes]:
+    path = ensure_private_dir(data_dir()) / WEB_KEYS_FILE
+    if not new:
+        try:
+            k = json.loads(path.read_text())
+            token, secret = k["token"], bytes.fromhex(k["secret"])
+            if len(token) >= 32 and len(secret) >= 32:
+                os.chmod(path, 0o600)
+                return token, secret
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # missing or damaged: make new ones
+    token, secret = secrets.token_urlsafe(32), secrets.token_bytes(32)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"token": token, "secret": secret.hex()}, f)
+    os.replace(tmp, path)
+    return token, secret
 
 
 def _reload_watch_files() -> list[str]:
@@ -306,22 +375,18 @@ def _reload_watch_files() -> list[str]:
     return [str(f) for d in ("templates", "static") for f in sorted((here / d).rglob("*")) if f.is_file()]
 
 
-def run_server(port: int = 8765, open_browser: bool = True, reload: bool = False) -> int:
+def run_server(port: int = 8765, open_browser: bool = False, reload: bool = False, new_token: bool = False) -> int:
     from werkzeug.serving import is_running_from_reloader
 
     child = reload and is_running_from_reloader()
-    if child:
-        token = os.environ[_RELOAD_TOKEN_ENV]
-        secret = bytes.fromhex(os.environ[_RELOAD_SECRET_ENV])
-    else:
-        token, secret = secrets.token_urlsafe(32), secrets.token_bytes(32)
-        if reload:  # always overwritten here, never taken from the caller's environment
-            os.environ[_RELOAD_TOKEN_ENV], os.environ[_RELOAD_SECRET_ENV] = token, secret.hex()
+    token, secret = load_web_keys(new=new_token and not child)
     app = create_app(token, secret_key=secret)
-    if not child:  # print and open the browser once, not on every reload
+    if not child:  # print (and maybe open the browser) once, not on every reload
         url = f"http://127.0.0.1:{port}/?token={token}"
         print("Checksum is running locally (127.0.0.1 only; Ctrl+C to stop).\n"
-              f"Open this URL; it contains an access token valid for this run only:\n  {url}")
+              f"Open this URL (it stays the same across restarts; an already-open tab just needs a refresh):\n  {url}")
+        if new_token:
+            print("New access token: tabs opened with the old one must use this URL.")
         if reload:
             print("Reloading on code changes (statements waiting for Import are lost on each reload).")
         if open_browser:

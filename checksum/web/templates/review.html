@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Review {{ month }} &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Review{% if month %} {{ month }}{% endif %}</h1>
+{% if not months %}
+  <p class="muted">Nothing imported yet. Import statements (<code>python -m checksum import-folder FOLDER</code>, or
+     <a href="{{ url_for('index') }}">one at a time</a>), then come back here.</p>
+{% else %}
+<form class="filters" method="get" action="{{ url_for('review') }}" role="search">
+  <label>Month
+    <select name="month">{% for mo in months %}<option value="{{ mo }}"{{ " selected" if mo == month }}>{{ mo }}</option>{% endfor %}</select></label>
+  <label>Account
+    <select name="account"><option value="">All accounts</option>{% for a in accounts %}<option value="{{ a.id }}"{{ " selected" if a.id == account_id }}>{{ a.name }}</option>{% endfor %}</select></label>
+  <label>Search descriptions <input type="search" name="q" value="{{ search }}" maxlength="100"></label>
+  <button type="submit">Show</button>
+</form>
+
+<h2>Statements ending this month</h2>
+{% if statements %}
+<table>
+  <thead><tr><th>Account</th><th>Period</th><th class="num">Opening</th><th class="num">In</th><th class="num">Out</th><th class="num">Closing</th></tr></thead>
+  <tbody>
+  {% for s in statements %}
+    <tr><td><a href="{{ url_for('account_detail', account_id=s.account_id) }}">{{ s.account_name }}</a>{% if s.kind == "card" %} <span class="muted">(card: balance owed)</span>{% endif %}</td>
+        <td class="nowrap"><a href="{{ url_for('statement_detail', statement_id=s.id) }}">{{ s.period_start }} to {{ s.period_end }}</a></td>
+        <td class="num">{{ s.opening_cents | money }}</td><td class="num in">{{ s.money_in | money }}</td>
+        <td class="num out">{{ s.money_out | money }}</td><td class="num">{{ s.closing_cents | money }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No imported statement ends in {{ month }}.</p>{% endif %}
+
+<h2>Transactions posted in {{ month }}{% if search %} matching &ldquo;{{ search }}&rdquo;{% endif %}</h2>
+<p class="muted">{{ txns | length }} transaction(s) &middot; in <span class="in">{{ money_in | money }}</span> &middot;
+   out <span class="out">{{ money_out | money }}</span>{% if not account_id %} &middot; across all accounts, so transfers
+   between your own accounts (and card payments) appear on both sides{% endif %}.</p>
+<table class="txns">
+  <thead><tr><th>Date</th><th>Account</th><th>Description</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+  {% for t in txns %}
+    <tr><td class="nowrap">{{ t.posted }}</td><td class="muted">{{ t.account_name }}</td><td>{{ t.description }}</td>
+        <td class="num {{ 'in' if t.amount_cents > 0 else 'out' }}">{{ t.amount_cents | flow }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No transactions.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

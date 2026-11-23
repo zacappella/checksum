@@ -81,7 +81,7 @@ def cmd_suggest(a) -> int:
 def cmd_serve(a) -> int:
     from .web import run_server
 
-    return run_server(port=a.port, open_browser=not a.no_browser, reload=a.reload)
+    return run_server(port=a.port, open_browser=a.open, reload=a.reload, new_token=a.new_token)
 
 
 def _store() -> Store:
@@ -96,6 +96,26 @@ def cmd_accounts_add(a) -> int:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
     print(f"Created account {acct.id}: {acct.name} ({acct.institution}, {acct.kind}, owner: {acct.owner})")
+    return 0
+
+
+def cmd_accounts_edit(a) -> int:
+    changes = {k: getattr(a, k) for k in ("name", "institution", "kind", "owner", "last4") if getattr(a, k) is not None}
+    if not changes:
+        print("Nothing to change: pass --name, --institution, --kind, --owner and/or --last4.", file=sys.stderr)
+        return 2
+    with _store() as st:
+        acct = st.find_account(a.account)
+        if acct is None:
+            print(f"ERROR: no account {a.account!r}. See: python -m checksum accounts list", file=sys.stderr)
+            return 2
+        try:
+            acct = st.update_account(acct.id, **changes)
+        except StoreError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+    last4 = f", last4 {acct.last4}" if acct.last4 else ""
+    print(f"Updated account {acct.id}: {acct.name} ({acct.institution}, {acct.kind}, owner: {acct.owner}{last4})")
     return 0
 
 
@@ -185,6 +205,56 @@ def cmd_import(a) -> int:
     return 1 if failed else 0
 
 
+def cmd_import_folder(a) -> int:
+    from .bulk import import_folder
+
+    if a.create_accounts and not a.owner:
+        print("ERROR: --create-accounts needs --owner (me, partner or joint) for the new accounts", file=sys.stderr)
+        return 2
+    with _store() as st:
+        try:
+            results = import_folder(st, Path(a.folder), create_owner=a.owner if a.create_accounts else None,
+                                    dry_run=a.dry_run, replace=a.replace)
+        except StoreError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 2
+    for r in results:
+        into = f" -> {r.account}" if r.account else ""
+        print(f"{r.status.upper():<17} {r.statement or r.file}{into}" + (f"  ({r.detail})" if r.detail else ""))
+    order = ("imported", "would import", "already imported", "rejected", "no account", "unreadable")
+    counts = {s: sum(r.status == s for r in results) for s in order}
+    print("\n" + ", ".join(f"{n} {s}" for s, n in counts.items() if n) if results else "No statement PDFs found.")
+    if a.dry_run:
+        print("Dry run: nothing was written.")
+    return 1 if any(r.status in ("rejected", "unreadable", "no account") for r in results) else 0
+
+
+def cmd_reset(a) -> int:
+    from .store import reset_database
+
+    path = db_path()
+    if not path.exists():
+        print(f"Nothing to reset: {path} does not exist.")
+        return 0
+    with _store() as st:
+        c = lambda sql: st.conn.execute(sql).fetchone()[0]
+        summary = (f"{c('SELECT COUNT(*) FROM accounts')} account(s), {c('SELECT COUNT(*) FROM statements')} statement(s), "
+                   f"{c('SELECT COUNT(*) FROM bank_txns')} transaction(s), {c('SELECT COUNT(*) FROM sheet_entries')} "
+                   "spending-log entries")
+    print(f"This permanently deletes {path}\n  ({summary}).\nYour config.toml is kept. "
+          "Statement PDFs and the spreadsheet are untouched; re-import and re-sync to rebuild.")
+    if not a.yes:
+        if not sys.stdin.isatty():
+            print("ERROR: not a terminal; pass --yes to confirm.", file=sys.stderr)
+            return 2
+        if input('Type "reset" to confirm: ').strip() != "reset":
+            print("Cancelled; nothing was deleted.")
+            return 1
+    for p in reset_database(path):
+        print(f"Deleted {p}")
+    return 0
+
+
 def cmd_sheet_init(a) -> int:
     try:
         path = write_template()
@@ -271,7 +341,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("serve", help="run the local web UI (127.0.0.1 only)")
     p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--no-browser", action="store_true", help="don't open a browser; just print the URL")
+    p.add_argument("--open", action="store_true", help="also open the URL in your browser (off by default: an "
+                   "already-open tab keeps working after a restart, so just refresh it)")
+    p.add_argument("--no-browser", action="store_true", help=argparse.SUPPRESS)  # the old default; now a no-op
+    p.add_argument("--new-token", action="store_true", help="replace the access token (signs out every open tab)")
     p.add_argument("--reload", action="store_true",
                    help="restart automatically when code, templates or styles change (for development)")
     p.set_defaults(fn=cmd_serve)
@@ -285,6 +358,14 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--owner", required=True, choices=["me", "partner", "joint"])
     q.add_argument("--last4", help="last four digits, optional")
     q.set_defaults(fn=cmd_accounts_add)
+    q = asub.add_parser("edit", help="change an account's name, institution, type, owner or last4")
+    q.add_argument("account", help="account name or id")
+    q.add_argument("--name")
+    q.add_argument("--institution", help="as statements are read, e.g. 'Apple Card' or 'ExampleFCU' (see: parse PDF)")
+    q.add_argument("--kind", choices=["bank", "card"])
+    q.add_argument("--owner", choices=["me", "partner", "joint"])
+    q.add_argument("--last4", help='last four digits (a credit-union share id like 0004); "" clears it')
+    q.set_defaults(fn=cmd_accounts_edit)
     q = asub.add_parser("list", help="list accounts")
     q.set_defaults(fn=cmd_accounts_list)
 
@@ -296,6 +377,19 @@ def main(argv: list[str] | None = None) -> int:
                         "matched to an account whose last4 is their id, or skipped")
     p.add_argument("--replace", action="store_true", help="re-import a period that is already stored")
     p.set_defaults(fn=cmd_import)
+
+    p = sub.add_parser("reset", help="delete the local database (accounts, statements, synced sheet) and start fresh")
+    p.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    p.set_defaults(fn=cmd_reset)
+
+    p = sub.add_parser("import-folder", help="import every statement PDF in a folder into the matching accounts")
+    p.add_argument("folder")
+    p.add_argument("--create-accounts", action="store_true",
+                   help="create an account for each statement that ties out but has none yet (needs --owner)")
+    p.add_argument("--owner", choices=["me", "partner", "joint"], help="owner for accounts created by --create-accounts")
+    p.add_argument("--dry-run", action="store_true", help="show what would happen; write nothing")
+    p.add_argument("--replace", action="store_true", help="re-import periods that are already stored")
+    p.set_defaults(fn=cmd_import_folder)
 
     p = sub.add_parser("sheet", help="read your Google Sheets (or CSV) spending log")
     ssub = p.add_subparsers(dest="scmd", required=True)

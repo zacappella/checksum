@@ -12,22 +12,27 @@ Parses bank/card statement PDFs into signed integer-cent transactions and
     python -m checksum parse statement.pdf --dump-text  # print extracted lines
     python -m checksum suggest statement.pdf --install  # draft + install a config for a new institution
     python -m checksum accounts add "Joint checking" --institution ACME --kind bank --owner joint
+    python -m checksum accounts edit "Joint checking" --institution ExampleFCU --last4 0004   # fix how imports find it
     python -m checksum import statement.pdf --account "Joint checking"   # stores it only if balances tie out
+    python -m checksum import-folder ~/statements --dry-run   # import every PDF into its matching account
+    python -m checksum reset                          # delete the local database and start fresh (asks first)
     python -m checksum sheet init | sync | tabs | problems               # read your spending log (see below)
     python -m unittest discover -s tests -t .         # run tests
 
 ## Web UI (`python -m checksum serve`)
 Server-rendered Flask app with **no JavaScript**. Pages: *Check a statement* (upload a PDF: parse, balance check,
 problems, transactions, extracted text with flagged lines, an **Import** button once balances tie out, and a draft
-config for unknown layouts), *Accounts* (owners, imported statements, delete), and *Spending log* (sync status, tabs,
-rows to review). Uploaded PDFs are never stored: the file lives in a private temp folder only while analyzed, and the
+config for unknown layouts), *Review* (one month across all accounts: statement balances, every transaction, filter
+by account, search), *Accounts* (owners, editing, imported statements, delete), and *Spending log* (sync status,
+tabs, rows to review). Uploaded PDFs are never stored: the file lives in a private temp folder only while analyzed, and the
 parsed result waits in server memory for 15 minutes so Import doesn't need a second upload.
 The only outbound network traffic is the Google Sheets sync *you* trigger (read-only); everything else stays local.
-Security: binds to `127.0.0.1` only; open the URL it prints (it contains a per-run access token, then a
-SameSite=Strict session cookie); Host-header allow-list, Origin check and CSRF token on POSTs; strict CSP; no-store caching.
-While working on the code, `serve --reload` restarts the server whenever a Python file, template or stylesheet
-changes. The token and session survive reloads (until Ctrl+C), so the open tab keeps working; statements waiting
-for Import do not.
+Security: binds to `127.0.0.1` only; open the URL it prints (it contains an access token, then a SameSite=Strict
+session cookie); Host-header allow-list, Origin check and CSRF token on POSTs; strict CSP; no-store caching.
+The token and session key are kept in the private data folder, so the URL stays the same across restarts and an open
+tab just needs a refresh. `serve` doesn't open a browser tab unless you pass `--open`; `--new-token` replaces the
+token (signing out every open tab). While working on the code, `serve --reload` restarts the server whenever a
+Python file, template or stylesheet changes; statements waiting for Import are lost on each reload.
 
 ## PDFs holding several statements
 Some banks put several accounts in one PDF (a credit union's card statement followed by a share statement with

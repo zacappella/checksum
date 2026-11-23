@@ -247,10 +247,19 @@ class TestAnalysisDirectly(Base):
         self.assertEqual(a.money_out, 8417 + 12000 + 50000)
 
 
-class TestReload(unittest.TestCase):
-    """run_server(reload=True): parent picks token + session key once; reloader children reuse them."""
+class TestServeKeys(unittest.TestCase):
+    """serve keeps one token + session key in the private data folder: restarts and --reload children reuse them,
+    an open tab stays signed in, no browser tab is opened unless asked, and --new-token replaces them."""
 
-    def run_server(self, child: bool, **kw):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.home = t.name
+        env = mock.patch.dict(os.environ, {"CHECKSUM_HOME": self.home})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_server(self, child: bool = False, **kw):
         import contextlib
         from flask import Flask
         from checksum import web
@@ -259,36 +268,52 @@ class TestReload(unittest.TestCase):
         with mock.patch.object(Flask, "run") as run, \
                 mock.patch("werkzeug.serving.is_running_from_reloader", return_value=child), \
                 mock.patch.object(web, "create_app", side_effect=lambda *a, **k: apps.append(real_create(*a, **k)) or apps[-1]), \
-                mock.patch.object(web.webbrowser, "open"), contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(web.run_server(open_browser=False, **kw), 0)
-        return run, apps[0], out.getvalue()
+                mock.patch.object(web.webbrowser, "open") as browser, \
+                mock.patch.object(web.threading, "Timer", side_effect=lambda d, fn, args: mock.Mock(start=lambda: fn(*args))), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(web.run_server(**kw), 0)
+        token = re.search(r"token=(\S+)", out.getvalue())
+        return run, apps[0], out.getvalue(), browser, token.group(1) if token else None
 
-    def setUp(self):
-        env = mock.patch.dict(os.environ)
-        env.start()
-        self.addCleanup(env.stop)
-        os.environ.pop("CHECKSUM_RELOAD_TOKEN", None)
-        os.environ.pop("CHECKSUM_RELOAD_SECRET", None)
+    def test_restart_keeps_the_url_and_the_open_tab_signed_in(self):
+        _, first, _, browser, token = self.run_server()
+        browser.assert_not_called()  # no new browser tab by default
+        tab = first.test_client()
+        self.assertEqual(tab.get(f"/?token={token}").status_code, 302)
+        cookie = tab.get_cookie("checksum_session").value
+        _, second, _, _, token2 = self.run_server()  # "restart"
+        self.assertEqual(token2, token)
+        refreshed = second.test_client()  # same browser tab (same cookie), new server process
+        refreshed.set_cookie("checksum_session", cookie, domain="localhost")
+        self.assertEqual(refreshed.get("/").status_code, 200)  # still signed in: just refresh
+        self.assertEqual(second.test_client().get("/").status_code, 403)  # a tab without the cookie isn't
+        mode = os.stat(os.path.join(self.home, "web-keys.json")).st_mode & 0o777
+        self.assertEqual(mode, 0o600)
 
-    def test_default_has_no_reloader_and_exports_nothing(self):
-        run, _, _ = self.run_server(child=False)
-        self.assertFalse(run.call_args.kwargs["use_reloader"])
-        self.assertNotIn("CHECKSUM_RELOAD_TOKEN", os.environ)
+    def test_open_flag_opens_the_browser_once(self):
+        _, _, _, browser, token = self.run_server(open_browser=True)
+        browser.assert_called_once()
+        self.assertIn(token, browser.call_args.args[0])
 
-    def test_parent_overrides_preset_env_and_child_reuses_it(self):
-        os.environ["CHECKSUM_RELOAD_TOKEN"] = "attacker-chosen"
-        run, parent_app, out = self.run_server(child=False, reload=True)
+    def test_new_token_replaces_keys_and_reload_children_reuse_them(self):
+        _, old, _, _, token = self.run_server()
+        run, parent, out, _, new = self.run_server(reload=True, new_token=True)
+        self.assertNotEqual(new, token)
+        self.assertIn("New access token", out)
+        self.assertEqual(old.test_client().get("/").status_code, 403)
+        self.assertNotEqual(parent.config["SECRET_KEY"], old.config["SECRET_KEY"])
         self.assertTrue(run.call_args.kwargs["use_reloader"])
         self.assertTrue(any(f.endswith("base.html") for f in run.call_args.kwargs["extra_files"]))
-        token = os.environ["CHECKSUM_RELOAD_TOKEN"]
-        self.assertNotEqual(token, "attacker-chosen")
-        self.assertIn(token, out)
+        _, child, child_out, _, _ = self.run_server(child=True, reload=True, new_token=True)
+        self.assertEqual(child_out, "")  # printed once, and a reload doesn't rotate the token again
+        self.assertEqual(child.config["SECRET_KEY"], parent.config["SECRET_KEY"])
+        self.assertEqual(child.test_client().get(f"/?token={new}").status_code, 302)
 
-        _, child_app, child_out = self.run_server(child=True, reload=True)
-        self.assertEqual(child_out, "")  # URL printed once, not on every reload
-        self.assertEqual(child_app.config["SECRET_KEY"], parent_app.config["SECRET_KEY"])
-        c = child_app.test_client()
-        self.assertEqual(c.get(f"/?token={token}").status_code, 302)  # the printed token still works
+    def test_damaged_key_file_is_replaced(self):
+        with open(os.path.join(self.home, "web-keys.json"), "w") as f:
+            f.write("{not json")
+        _, _, _, _, token = self.run_server()
+        self.assertTrue(token and len(token) >= 32)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,30 @@
 {% block title %}{{ account.name }} &middot; Checksum{% endblock %}
 {% block main %}
 <h1>{{ account.name }}</h1>
-<p class="muted">{{ account.institution }} &middot; {{ "credit card" if account.kind == "card" else "bank account" }} &middot; owner: {{ account.owner }}</p>
+<p class="muted">{{ account.institution }} &middot; {{ "credit card" if account.kind == "card" else "bank account" }} &middot; owner: {{ account.owner }}{% if account.last4 %} &middot; &middot;&middot;&middot;{{ account.last4 }}{% endif %}</p>
+{% if saved %}<div class="banner ok" role="status"><strong>&#10003; Saved.</strong></div>{% endif %}
+{% if error %}<div class="banner bad" role="alert"><strong>&#10007; {{ error }}</strong></div>{% endif %}
+<details{{ " open" if error }}>
+  <summary>Edit this account</summary>
+  <form class="card" method="post" action="{{ url_for('account_edit', account_id=account.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="name">Name</label>
+    <input id="name" name="name" required maxlength="60" value="{{ account.name }}">
+    <label for="institution">Institution</label>
+    <input id="institution" name="institution" maxlength="60" list="institutions" value="{{ account.institution }}">
+    <datalist id="institutions">{% for i in institutions %}<option value="{{ i }}">{% endfor %}</datalist>
+    <p class="muted">Imports match statements to accounts by institution{% if institutions %} (as read from the
+       statement: {{ institutions | join(", ") }}){% endif %} and, for credit-union sub-accounts, by last 4 digits.</p>
+    <label for="kind">Type</label>
+    <select id="kind" name="kind"{{ " disabled" if statements }}>{% for k in kinds %}<option value="{{ k }}"{{ " selected" if k == account.kind }}>{{ "Credit card" if k == "card" else "Bank account" }}</option>{% endfor %}</select>
+    {% if statements %}<input type="hidden" name="kind" value="{{ account.kind }}"><p class="muted">The type can't change once statements are imported.</p>{% endif %}
+    <label for="owner">Owner</label>
+    <select id="owner" name="owner">{% for o in owners %}<option value="{{ o }}"{{ " selected" if o == account.owner }}>{{ o }}</option>{% endfor %}</select>
+    <label for="last4">Last 4 digits (optional; for a credit-union share, its ID, e.g. 0004)</label>
+    <input id="last4" name="last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ account.last4 or "" }}">
+    <button type="submit">Save</button>
+  </form>
+</details>
 <h2>Imported statements</h2>
 {% if statements %}
 <table>

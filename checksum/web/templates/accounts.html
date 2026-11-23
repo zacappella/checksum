@@ -25,7 +25,9 @@ after their balances tie out.</p>
   <label for="name">Name (e.g. Joint checking, Travel Visa)</label>
   <input id="name" name="name" required maxlength="60">
   <label for="institution">Institution</label>
-  <input id="institution" name="institution" maxlength="60">
+  <input id="institution" name="institution" maxlength="60" list="institutions">
+  <datalist id="institutions">{% for i in institutions %}<option value="{{ i }}">{% endfor %}</datalist>
+  <p class="muted">Use the name your statements are read as (suggested), so imports find this account.</p>
   <label for="kind">Type</label>
   <select id="kind" name="kind">{% for k in kinds %}<option value="{{ k }}">{{ "Credit card" if k == "card" else "Bank account" }}</option>{% endfor %}</select>
   <label for="owner">Owner</label>

@@ -136,14 +136,34 @@ class ImportResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def suggest_account(accounts, stmt: ParsedStatement):
-    """The stored account this statement most likely belongs to: same kind and, for a PDF holding several accounts,
-    last4 equal to the printed sub-account id. None when it isn't clear."""
-    same_kind = [a for a in accounts if a.kind == stmt.kind.value]
+def suggest_account(accounts, stmt: ParsedStatement, *, strict: bool = False):
+    """The stored account this statement belongs to, or None when it isn't clear: same kind; same institution (when
+    not strict, any institution if none matches: fine for a default the user confirms, never for unattended imports);
+    and, when the PDF prints a sub-account id (credit-union shares), last4 equal to that id."""
+    pool = [a for a in accounts if a.kind == stmt.kind.value]
+    same_inst = [a for a in pool if a.institution.strip().lower() == stmt.institution.strip().lower()]
+    pool = same_inst if (same_inst or strict) else pool
     if stmt.account_key:
-        hits = [a for a in same_kind if a.last4 and a.last4 == stmt.account_key[-4:]]
-        return hits[0].id if len(hits) == 1 else None
-    return same_kind[0].id if len(same_kind) == 1 else None
+        pool = [a for a in pool if a.last4 and a.last4 == stmt.account_key[-4:]]
+    return pool[0].id if len(pool) == 1 else None
+
+
+def reset_database(path: Path) -> list[Path]:
+    """Delete the database (and SQLite's side files) so the next run starts fresh. Returns what was deleted."""
+    path = Path(path)
+    gone = []
+    for p in (path, *(path.with_name(path.name + sfx) for sfx in ("-wal", "-shm", "-journal"))):
+        if p.exists():
+            p.unlink()
+            gone.append(p)
+    return gone
+
+
+def default_account_name(stmt: ParsedStatement) -> str:
+    """"ExampleFCU" + "CHECKING" / "0004" -> "ExampleFCU Checking 0004"; a card statement -> its institution."""
+    if not stmt.account_label:
+        return stmt.institution
+    return " ".join(x for x in (stmt.institution, stmt.account_label.title(), stmt.account_key) if x)
 
 
 def _now() -> str:
@@ -196,16 +216,22 @@ class Store:
 
     # ---------- accounts ----------
 
-    def create_account(self, name: str, institution: str, kind: str, owner: str, last4: str | None = None) -> Account:
-        name = (name or "").strip()
+    @staticmethod
+    def _check_account(name: str, institution: str, kind: str, owner: str, last4: str | None) -> None:
         if not 1 <= len(name) <= 60:
             raise StoreError("Account name must be 1-60 characters.")
+        if len(institution) > 60:
+            raise StoreError("Institution must be at most 60 characters.")
         if kind not in KINDS:
             raise StoreError(f"Account kind must be one of {KINDS}.")
         if owner not in OWNERS:
             raise StoreError(f"Owner must be one of {OWNERS}.")
         if last4 is not None and not re.fullmatch(r"\d{4}", last4):
             raise StoreError("last4 must be exactly four digits (never store a full account number).")
+
+    def create_account(self, name: str, institution: str, kind: str, owner: str, last4: str | None = None) -> Account:
+        name = (name or "").strip()
+        self._check_account(name, institution, kind, owner, last4)
         try:
             with self.conn:
                 cur = self.conn.execute(
@@ -214,6 +240,31 @@ class Store:
         except sqlite3.IntegrityError:
             raise StoreError(f"An account named {name!r} already exists.")
         return self.account(cur.lastrowid)
+
+    _KEEP = object()
+
+    def update_account(self, account_id: int, *, name=_KEEP, institution=_KEEP, kind=_KEEP, owner=_KEEP,
+                       last4=_KEEP) -> Account:
+        """Change any of the fields (last4=None clears it). The type can't change once statements are stored,
+        since they were checked as bank or card statements."""
+        cur = self.account(account_id)
+        if cur is None:
+            raise StoreError("No such account.")
+        keep = Store._KEEP
+        new = dict(name=cur.name if name is keep else (name or "").strip(),
+                   institution=cur.institution if institution is keep else (institution or "").strip() or "Unknown",
+                   kind=cur.kind if kind is keep else kind, owner=cur.owner if owner is keep else owner,
+                   last4=cur.last4 if last4 is keep else (last4 or None))
+        self._check_account(**new)
+        if new["kind"] != cur.kind and self.statements(account_id):
+            raise StoreError(f"{cur.name!r} already has {cur.kind} statements; its type can't change.")
+        try:
+            with self.conn:
+                self.conn.execute("UPDATE accounts SET name=?, institution=?, kind=?, owner=?, last4=? WHERE id=?",
+                                  (*new.values(), account_id))
+        except sqlite3.IntegrityError:
+            raise StoreError(f"An account named {new['name']!r} already exists.")
+        return self.account(account_id)
 
     def account(self, account_id: int) -> Account | None:
         r = self.conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
@@ -321,6 +372,39 @@ class Store:
     def transactions(self, statement_id: int) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM bank_txns WHERE statement_id=? ORDER BY posted, id",
                                  (statement_id,)).fetchall()
+
+    # ---- review: one month across all accounts ----
+
+    def months(self) -> list[str]:
+        """'YYYY-MM' months that have imported transactions or statement ends, newest first."""
+        rows = self.conn.execute("""SELECT substr(posted, 1, 7) AS m FROM bank_txns
+                                    UNION SELECT substr(period_end, 1, 7) FROM statements ORDER BY m DESC""")
+        return [r["m"] for r in rows]
+
+    def month_statements(self, first: date, last: date) -> list[sqlite3.Row]:
+        """Statements whose period ends in [first, last], with their money in/out."""
+        return self.conn.execute("""
+            SELECT s.*, a.name AS account_name, a.kind,
+                   COALESCE(SUM(CASE WHEN t.amount_cents > 0 THEN t.amount_cents END), 0) AS money_in,
+                   -COALESCE(SUM(CASE WHEN t.amount_cents < 0 THEN t.amount_cents END), 0) AS money_out
+            FROM statements s JOIN accounts a ON a.id = s.account_id
+            LEFT JOIN bank_txns t ON t.statement_id = s.id
+            WHERE s.period_end BETWEEN ? AND ?
+            GROUP BY s.id ORDER BY a.name, s.period_end""", (first.isoformat(), last.isoformat())).fetchall()
+
+    def month_transactions(self, first: date, last: date, account_id: int | None = None,
+                           search: str | None = None) -> list[sqlite3.Row]:
+        sql = ["""SELECT t.*, a.name AS account_name FROM bank_txns t JOIN accounts a ON a.id = t.account_id
+                  WHERE t.posted BETWEEN ? AND ?"""]
+        args: list = [first.isoformat(), last.isoformat()]
+        if account_id is not None:
+            sql.append("AND t.account_id = ?")
+            args.append(account_id)
+        if search:
+            sql.append("AND t.description LIKE ? ESCAPE '\\' COLLATE NOCASE")
+            args.append("%" + re.sub(r"([%_\\])", r"\\\1", search) + "%")
+        sql.append("ORDER BY t.posted, a.name, t.id")
+        return self.conn.execute(" ".join(sql), args).fetchall()
 
     def delete_statement(self, statement_id: int) -> bool:
         with self.conn:
