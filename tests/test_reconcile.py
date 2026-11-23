@@ -1,0 +1,203 @@
+"""The reconciler (pure matching rules) and the Reconcile page. Synthetic data only."""
+import unittest
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from checksum.config import ConfigError, load_reconcile_rules
+from checksum.reconcile import BankRow, Rules, SheetRow, reconcile
+from checksum.store import Store
+from tests.test_web_store import Base
+
+_n = iter(range(1, 10_000))
+
+
+def S(day, cents, vendor, month=3, known=True, tab="Mar 2026"):
+    n = next(_n)
+    return SheetRow(f"{tab}|{n}", tab, 2026, month, n, date(2026, month, day if known else 1), known, cents, vendor)
+
+
+def B(m, day, cents, desc, account=1, name="Checking"):
+    n = next(_n)
+    return BankRow(f"{account}|{n}", n, account, name, date(2026, m, day), cents, desc)
+
+
+def run(sheet, bank, months=((2026, 3),), rules=None):
+    return reconcile(sheet, bank, list(months), rules)
+
+
+def kinds(r):
+    return sorted(f.kind for f in r.findings)
+
+
+class TestMatching(unittest.TestCase):
+    def test_exact_match_within_the_window_and_sign(self):
+        r = run([S(5, -1200, "Cafe"), S(5, 3000, "Payroll")],
+                [B(3, 7, -1200, "CAFE 123"), B(3, 5, 3000, "PAYROLL"), B(3, 6, 1200, "REFUND CAFE")])
+        self.assertEqual(len(r["2026-03"].matches), 2)
+        self.assertEqual([f.bank[0].description for f in r["2026-03"].findings], ["REFUND CAFE"])  # sign matters
+
+    def test_window_limits(self):
+        r = run([S(10, -500, "A"), S(10, -600, "B")], [B(3, 7, -500, "A EARLY"), B(3, 17, -600, "B LATE")])
+        self.assertEqual(kinds(r["2026-03"]), ["bank_only", "bank_only", "sheet_only", "sheet_only"])
+
+    def test_closest_charge_wins_and_each_charge_is_used_once(self):
+        sheet = [S(3, -423, "Amazon"), S(10, -423, "Amazon")]
+        bank = [B(3, 11, -423, "AMAZON"), B(3, 4, -423, "AMAZON")]
+        m = run(sheet, bank)["2026-03"].matches
+        self.assertEqual({(x.sheet.entry_date.day, x.bank[0].posted.day) for x in m}, {(3, 4), (10, 11)})
+
+    def test_monthly_rows_prefer_their_own_month_and_months_never_share_a_charge(self):
+        sheet = [S(1, -21500, "Loan", month=9, known=False, tab="Sep"), S(1, -21500, "Loan", month=10, known=False, tab="Oct")]
+        bank = [B(8, 29, -21500, "DEPT EDUCATION"), B(9, 29, -21500, "DEPT EDUCATION"), B(10, 29, -21500, "DEPT EDUCATION")]
+        r = run(sheet, bank, months=((2026, 9), (2026, 10)))
+        got = {k: [m.bank[0].posted for m in v.matches] for k, v in r.items()}
+        self.assertEqual(got, {"2026-09": [date(2026, 9, 29)], "2026-10": [date(2026, 10, 29)]})
+
+    def test_split_charge(self):
+        r = run([S(12, -7500, "Sprouts")], [B(3, 12, -7410, "SPROUTS 12 MAIN", 2, "Card"), B(3, 12, -90, "SPROUTS 12 MAIN", 2, "Card"),
+                                           B(3, 12, -90, "OTHER SHOP", 2, "Card")])
+        m = r["2026-03"].matches
+        self.assertEqual((m[0].kind, sorted(b.amount_cents for b in m[0].bank)), ("split", [-7410, -90]))
+        self.assertEqual([f.bank[0].description for f in r["2026-03"].findings], ["OTHER SHOP"])
+
+    def test_amount_differs_needs_the_vendor_and_a_small_difference(self):
+        r = run([S(1, -6999, "Xfinity", known=False), S(20, -4800, "Noodle Bar"), S(20, -1000, "Shoes")],
+                [B(3, 13, -7099, "ACH COMCAST-XFINITY"), B(3, 21, -6120, "TST*NOODLE BAR"), B(3, 20, -1100, "GROCER")])
+        f = {x.kind: x for x in r["2026-03"].findings if x.kind == "amount_differs"}
+        diffs = sorted(x.sheet.vendor for x in r["2026-03"].findings if x.kind == "amount_differs")
+        self.assertEqual(diffs, ["Noodle Bar", "Xfinity"])  # tip of 28% still counts
+        self.assertIn("sheet_only", kinds(r["2026-03"]))  # Shoes vs GROCER: no shared vendor word
+        self.assertTrue(f)
+
+    def test_transfers_reversals_and_rules_are_set_aside(self):
+        bank = [B(3, 2, -140250, "APPLECARD GSBANK PAYMENT", 1, "Checking"), B(3, 2, 140250, "ACH Deposit Internet transfer", 2, "Card"),
+                B(3, 28, -24100, "VC* ANIMAL HOSPITAL", 2, "Card"), B(3, 28, 24100, "VC* ANIMAL HOSPITAL", 2, "Card"),
+                B(3, 31, 8, "Dividend Deposit"), B(3, 13, -9900, "CHASE CREDIT CRD EPAY"), B(3, 15, -2500, "LUNCH SPOT")]
+        r = run([], bank)["2026-03"]
+        reasons = sorted(why.split(" ")[0] for _, why in r.set_aside)
+        self.assertEqual(reasons, ["ignored", "reversed", "reversed", "transfer", "transfer", "transfer"])
+        self.assertEqual([f.bank[0].description for f in r.findings], ["LUNCH SPOT"])
+
+    def test_a_sheet_row_that_records_a_transfer_still_matches_it(self):
+        bank = [B(3, 5, 80000, "Deposit Transfer from Share 0007", 1, "Checking"), B(3, 5, -80000, "Withdrawal Transfer to Share 0004", 3, "Savings")]
+        r = run([S(5, 80000, "ExampleFCU")], bank)["2026-03"]
+        self.assertEqual(len(r.matches), 1)
+        self.assertEqual(r.matches[0].bank[0].account, "Checking")
+        self.assertEqual(r.findings, [])
+        self.assertEqual(len(r.set_aside), 1)  # the other leg
+
+    def test_only_synced_months_report_bank_findings(self):
+        r = run([S(5, -100, "X")], [B(3, 5, -100, "X"), B(4, 9, -999, "APRIL THING")])
+        self.assertEqual(list(r), ["2026-03"])
+        self.assertEqual(r["2026-03"].findings, [])
+
+    def test_fingerprints_are_stable(self):
+        sheet, bank = [S(5, -100, "Cafe")], [B(3, 9, -999, "Elsewhere")]
+        a = [f.fingerprint for f in run(sheet, bank)["2026-03"].findings]
+        b = [f.fingerprint for f in run(list(sheet), list(bank))["2026-03"].findings]
+        self.assertEqual(a, b)
+        self.assertEqual(len(set(a)), 2)
+
+    def test_custom_rules(self):
+        bank = [B(3, 5, -50000, "APPLE CASH SENT MONEY"), B(3, 31, 8, "Dividend Deposit")]
+        r = run([], bank, rules=Rules(transfer_patterns=(r"apple cash",), ignore_patterns=()))["2026-03"]
+        self.assertEqual([f.bank[0].description for f in r.findings], ["Dividend Deposit"])
+
+
+class TestRulesConfig(unittest.TestCase):
+    def test_defaults_and_validation(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.toml"
+            self.assertEqual(load_reconcile_rules(p).ignore_patterns, ("^dividend deposit\\b",))  # no file: defaults
+            p.write_text('[reconcile]\ntransfer_patterns = ["apple cash"]\n')
+            self.assertEqual(load_reconcile_rules(p).transfer_patterns, ("apple cash",))
+            for bad in ('[reconcile]\ntransfer_patterns = ["("]\n', '[reconcile]\nignore = []\n', '[reconcile]\nignore_patterns = "x"\n'):
+                p.write_text(bad)
+                with self.assertRaises(ConfigError):
+                    load_reconcile_rules(p)
+
+
+MARCH = "Date,Cost,Merchant,Category,Payment,Notes\n5,150.25,Grocery,Food,,\n6,12.00,Nowhere Cafe,Food,,\n9,41.00,Fuel,Gas,,\n2,-,Payroll,Salary,2000.00,\n"
+
+
+class TestReconcilePage(Base):
+    def setUp(self):
+        super().setUp()
+        from checksum.bulk import import_folder
+        from tests.fixtures import credit_union_pages, render_pages
+        pdfs = Path(self.tmp) / "pdfs"
+        pdfs.mkdir()
+        render_pages(credit_union_pages(), str(pdfs / "cu.pdf"))
+        with Store(self.db) as st:
+            import_folder(st, pdfs, create_owner="me")
+        (self.csv / "Mar 2026.csv").write_text(MARCH)
+        self.post("/sheet/sync")
+
+    def page(self, **q):
+        r = self.client.get("/reconcile", query_string=q)
+        return r.status_code, r.get_data(as_text=True)
+
+    def test_page_shows_matches_findings_and_set_aside(self):
+        code, html = self.page()
+        self.assertEqual(code, 200)
+        self.assertIn("<h1>Reconcile 2026-03</h1>", html)
+        self.assertIn("In the sheet, not in any statement", html)  # Nowhere Cafe
+        self.assertIn("Nowhere Cafe", html)
+        self.assertIn("Amount differs", html)  # Fuel 41.00 vs FUEL STATION 40.00
+        self.assertIn("In a statement, not in the sheet", html)  # HARDWARE STORE on the card
+        self.assertIn("Matched (2)", html)  # grocery + payroll
+        self.assertIn("Dividend Deposit", html)  # set aside
+        self.assertIn('href="/reconcile" aria-current="page">Reconcile', html)
+
+    def test_decisions_other_account_undo_and_overview(self):
+        _, html = self.page()
+        import re
+        fps = re.findall(r'name="fingerprint" value="([0-9a-f]+)"', html)
+        self.assertEqual(len(fps), 3)
+        self.assertIn("2026-03: 3 difference(s)", self.client.get("/").get_data(as_text=True))
+        cafe = re.search(r'Nowhere Cafe.*?name="fingerprint" value="([0-9a-f]+)"', html, re.S).group(1)
+        r = self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "other_account"})
+        self.assertEqual(r.status_code, 302)
+        _, html = self.page(status="dismissed")
+        self.assertIn("Paid from an account that isn&#39;t imported.", html)
+        self.assertIn("To review (2)", html)
+        self.assertIn("2026-03: 2 difference(s)", self.client.get("/").get_data(as_text=True))
+        self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "reopen"})
+        self.assertIn("To review (3)", self.page()[1])
+
+    def test_needs_fixing_then_fixed_in_the_sheet(self):
+        import re
+        _, html = self.page()
+        cafe = re.search(r'Nowhere Cafe.*?name="fingerprint" value="([0-9a-f]+)"', html, re.S).group(1)
+        self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "confirmed", "note": "typo?"})
+        self.assertIn("Needs fixing (1)", self.page()[1])
+        (self.csv / "Mar 2026.csv").write_text(MARCH.replace("6,12.00,Nowhere Cafe,Food,,\n", ""))
+        self.post("/sheet/sync")
+        _, html = self.page()
+        self.assertIn("Fixed since you flagged them", html)
+        self.assertIn("typo?", html)
+
+    def test_bad_requests(self):
+        self.assertEqual(self.page(month="2025-01")[0], 404)
+        self.assertEqual(self.page(status="weird")[0], 400)
+        r = self.post("/reconcile/decide", {"fingerprint": "0" * 24, "month": "2026-03", "decision": "dismissed"})
+        self.assertEqual(r.status_code, 400)
+        _, html = self.page()
+        import re
+        fp = re.findall(r'name="fingerprint" value="([0-9a-f]+)"', html)[0]
+        self.assertEqual(self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "maybe"}).status_code, 400)
+        self.assertEqual(self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "dismissed"},
+                                   csrf="bad").status_code, 403)
+
+    def test_empty_state(self):
+        from checksum.web import create_app
+        from tests.test_web import TOKEN
+        app = create_app(TOKEN, db_path=Path(self.tmp) / "empty.db", config_loader=lambda: self.cfg)
+        c = app.test_client()
+        self.login(c)
+        self.assertIn("Nothing to reconcile yet", c.get("/reconcile").get_data(as_text=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

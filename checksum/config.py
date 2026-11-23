@@ -44,6 +44,13 @@ income_categories = ["Income", "Paycheck"]
 # notes = "Notes"
 # income = "Payment"   # a second amount column for money coming in, if your sheet has one
 
+[reconcile]
+# Bank/card transactions that aren't expected in the spending log, by description (case-insensitive regexes).
+# Money moving between two imported accounts is recognized on its own; these catch the rest.
+# transfer_patterns = ["\\btransfer (?:to|from) share\\b", "\\bpayment thank you\\b", "\\bcrd epay\\b",
+#                      "\\binternet transfer from account\\b", "\\bautopay\\b"]
+# ignore_patterns = ["^dividend deposit\\b"]
+
 [statements]
 # Where you save statement PDFs: the default folder for "Import a folder" in the web UI.
 # folder = "~/Documents/Bank Statements/2026"
@@ -126,6 +133,34 @@ def load_sheet_config(path: Path | None = None) -> SheetConfig:
     if "sheet" not in data:
         raise ConfigError(f"{path} has no [sheet] section.")
     return parse_sheet_config(data["sheet"])
+
+
+def load_reconcile_rules(path: Path | None = None):
+    """[reconcile] transfer_patterns / ignore_patterns (regexes, case-insensitive). Missing file or section: defaults."""
+    from .reconcile import DEFAULT_IGNORE_PATTERNS, DEFAULT_TRANSFER_PATTERNS, Rules
+
+    path = path or config_path()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8")).get("reconcile") or {}
+    except OSError:
+        data = {}
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{path} is not valid TOML: {e}")
+    unknown = set(data) - {"transfer_patterns", "ignore_patterns"}
+    if unknown:
+        raise ConfigError(f"Unknown [reconcile] setting(s): {', '.join(sorted(unknown))}.")
+    out = {}
+    for key, default in (("transfer_patterns", DEFAULT_TRANSFER_PATTERNS), ("ignore_patterns", DEFAULT_IGNORE_PATTERNS)):
+        pats = data.get(key, list(default))
+        if not isinstance(pats, list) or not all(isinstance(p, str) for p in pats):
+            raise ConfigError(f"[reconcile] {key} must be a list of strings.")
+        for p in pats:
+            try:
+                re.compile(p)
+            except re.error as e:
+                raise ConfigError(f"[reconcile] {key}: {p!r} is not a valid pattern ({e}).")
+        out[key] = tuple(pats)
+    return Rules(**out)
 
 
 def load_statements_folder(path: Path | None = None) -> Path | None:

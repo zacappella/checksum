@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Reconcile {{ month }} &middot; Checksum{% endblock %}
+{% macro money(c) %}<span class="{{ 'in' if c > 0 else 'out' }}">{{ c | flow }}</span>{% endmacro %}
+{% macro sheet_line(s) %}<strong>Sheet</strong> {{ s.tab }} row {{ s.row_number }} &middot;
+  {% if s.day_known %}{{ s.entry_date }}{% else %}{{ s.entry_date.isoformat()[:7] }} (monthly){% endif %} &middot;
+  {{ s.vendor }}{% if s.category %} <span class="muted">({{ s.category }})</span>{% endif %} &middot; {{ money(s.amount_cents) }}{% endmacro %}
+{% macro bank_line(b) %}<strong>Bank</strong> {{ b.posted }} &middot; {{ b.account }} &middot; {{ b.description }} &middot; {{ money(b.amount_cents) }}{% endmacro %}
+{% block main %}
+<h1>Reconcile{% if month %} {{ month }}{% endif %}</h1>
+<p>Your spending log checked against your imported statements (the statements are the truth). Every sheet row should
+match a bank or card transaction, and every transaction should be in the sheet unless it's money moving between your own
+accounts.</p>
+{% if rules_error %}<div class="banner bad" role="alert"><strong>&#10007; [reconcile] settings in config.toml:</strong> {{ rules_error }} (using the defaults)</div>{% endif %}
+
+{% if not months %}
+  <p class="muted">Nothing to reconcile yet: <a href="{{ url_for('sheet') }}">sync the spending log</a> and
+     <a href="{{ url_for('import_folder_page') }}">import statements</a> first.</p>
+{% else %}
+<form class="filters" method="get" action="{{ url_for('reconcile_page') }}">
+  <label>Month <select name="month">{% for m in months %}<option{{ " selected" if m == month }}>{{ m }}</option>{% endfor %}</select></label>
+  <button type="submit">Show</button>
+</form>
+
+{% set matched = r.matches | rejectattr("kind", "equalto", "amount_differs") | list %}
+<div class="stats">
+  <div><strong>{{ matched | length }}</strong><span>matched</span></div>
+  <div><strong>{{ r.findings | selectattr("kind", "equalto", "amount_differs") | list | length }}</strong><span>amount differs</span></div>
+  <div><strong>{{ r.findings | selectattr("kind", "equalto", "bank_only") | list | length }}</strong><span>only in statements</span></div>
+  <div><strong>{{ r.findings | selectattr("kind", "equalto", "sheet_only") | list | length }}</strong><span>only in the sheet</span></div>
+  <div><strong>{{ r.set_aside | length }}</strong><span>transfers &amp; set aside</span></div>
+</div>
+<p class="muted">{{ r.sheet_rows }} sheet rows and {{ r.bank_rows }} statement transactions this month. Sheet rows paid from an
+   account that isn't imported can't match: mark those <em>Other account</em>.</p>
+
+<nav class="tabs" aria-label="Filter findings">
+  {% for s, label in (("open", "To review"), ("confirmed", "Needs fixing"), ("dismissed", "Not an issue"), ("all", "All")) %}
+    <a href="{{ url_for('reconcile_page', month=month, status=s) }}"{% if s == status %} aria-current="page"{% endif %}>{{ label }}{% if s != "all" %} ({{ counts[s] }}){% endif %}</a>
+  {% endfor %}
+</nav>
+
+{% set titles = {"amount_differs": "Amount differs", "bank_only": "In a statement, not in the sheet", "sheet_only": "In the sheet, not in any statement"} %}
+{% set why = {"amount_differs": "Same vendor and date, different amount: a tip, a bill that changed, or a typo.",
+              "bank_only": "Spending (or money in) that was never logged.",
+              "sheet_only": "A typo in the amount or date, or paid from an account that isn't imported."} %}
+{% for f, d in shown %}
+  {% if loop.first or f.kind != loop.previtem[0].kind %}<h2>{{ titles[f.kind] }}</h2><p class="muted">{{ why[f.kind] }}</p>{% endif %}
+  <section class="card issue" id="f-{{ f.fingerprint }}">
+    {% if f.sheet %}<p>{{ sheet_line(f.sheet) }}</p>{% endif %}
+    {% for b in f.bank %}<p>{{ bank_line(b) }}</p>{% endfor %}
+    {% if f.kind == "amount_differs" %}<p class="muted">Off by {{ (f.bank | sum(attribute="amount_cents") - f.sheet.amount_cents) | flow }}.</p>{% endif %}
+    {% if d %}<p><span class="badge {{ 'warn' if d.decision == 'confirmed' else '' }}">{{ "needs fixing" if d.decision == "confirmed" else "not an issue" }}</span>
+       {% if d.note %}{{ d.note }}{% endif %}</p>{% endif %}
+    <form class="decide" method="post" action="{{ url_for('reconcile_decide') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="fingerprint" value="{{ f.fingerprint }}">
+      <input type="hidden" name="month" value="{{ month }}">
+      <input type="hidden" name="status" value="{{ status }}">
+      {% if not loop.last %}<input type="hidden" name="next" value="f-{{ loop.nextitem[0].fingerprint }}">{% endif %}
+      {% if d %}
+        <button type="submit" name="decision" value="reopen" class="secondary">Undo: review again</button>
+      {% else %}
+        <label for="note-{{ loop.index }}">Note (optional)</label>
+        <input id="note-{{ loop.index }}" name="note" maxlength="500">
+        <div class="buttons">
+          <button type="submit" name="decision" value="dismissed">Not an issue</button>
+          {% if f.kind == "sheet_only" %}<button type="submit" name="decision" value="other_account" class="secondary">Other account</button>{% endif %}
+          <button type="submit" name="decision" value="confirmed" class="secondary">Needs fixing</button>
+        </div>
+      {% endif %}
+    </form>
+  </section>
+{% else %}
+  <p class="muted">{{ {"open": "Nothing left to review for " ~ month ~ ".", "confirmed": "Nothing marked as needing a fix.", "dismissed": "Nothing dismissed.", "all": "No differences."}[status] }}</p>
+{% endfor %}
+
+{% if fixed %}
+<h2>Fixed since you flagged them</h2>
+<ul>{% for d in fixed %}<li>{{ d.summary }}{% if d.note %} <span class="muted">({{ d.note }})</span>{% endif %}</li>{% endfor %}</ul>
+{% endif %}
+
+<details>
+  <summary>Matched ({{ matched | length }})</summary>
+  <table class="txns">
+    <thead><tr><th>Sheet</th><th class="num">Amount</th><th>Statement</th><th>Account</th></tr></thead>
+    <tbody>
+    {% for m in matched %}
+      <tr><td>{{ m.sheet.entry_date if m.sheet.day_known else m.sheet.entry_date.isoformat()[:7] }} {{ m.sheet.vendor }}</td>
+          <td class="num">{{ money(m.sheet.amount_cents) }}</td>
+          <td>{% for b in m.bank %}{{ b.posted }} {{ b.description }}{% if m.kind == "split" %} ({{ b.amount_cents | flow }}){% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+          <td class="muted">{{ m.bank[0].account }}{% if m.kind == "split" %} &middot; split charge{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+<details>
+  <summary>Transfers and other transactions set aside ({{ r.set_aside | length }})</summary>
+  <p class="muted">Not expected in the spending log. Adjust what's recognized with <code>[reconcile]</code> in config.toml.</p>
+  <table class="txns">
+    <thead><tr><th>Date</th><th>Account</th><th>Description</th><th class="num">Amount</th><th>Why</th></tr></thead>
+    <tbody>
+    {% for b, reason in r.set_aside %}
+      <tr><td class="nowrap">{{ b.posted }}</td><td class="muted">{{ b.account }}</td><td>{{ b.description }}</td>
+          <td class="num">{{ money(b.amount_cents) }}</td><td class="muted">{{ reason }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+{% endif %}
+{% endblock %}

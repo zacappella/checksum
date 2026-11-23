@@ -6,12 +6,13 @@ Kept as separate tables on purpose: the reconciler will link them, never merge t
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .dedupe import row_hashes
@@ -100,7 +101,47 @@ CREATE TABLE sheet_syncs (
 """, """
 -- 0 for rows like "Monthly" bills: entry_date is the 1st of the tab's month, the real day is unknown.
 ALTER TABLE sheet_entries ADD COLUMN day_known INTEGER NOT NULL DEFAULT 1;
+""", """
+-- Review decisions on spending-log problems. A problem's fingerprint is its tab, kind and row content (not its row
+-- number), so a decision survives re-syncs, which recreate the problems, and rows being inserted above it.
+ALTER TABLE sheet_problems ADD COLUMN fingerprint TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_sheet_problems_fp ON sheet_problems (fingerprint);
+CREATE TABLE sheet_reviews (
+  fingerprint TEXT PRIMARY KEY,
+  decision TEXT NOT NULL CHECK (decision IN ('dismissed','confirmed')),
+  note TEXT,
+  tab TEXT NOT NULL,
+  summary TEXT NOT NULL,  -- what was reviewed, still shown after the problem itself is gone
+  decided_at TEXT NOT NULL
+);
+""", """
+-- Review decisions on reconciliation findings (sheet vs statements), keyed by a fingerprint of the rows involved.
+CREATE TABLE recon_reviews (
+  fingerprint TEXT PRIMARY KEY,
+  decision TEXT NOT NULL CHECK (decision IN ('dismissed','confirmed')),
+  note TEXT,
+  month TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  decided_at TEXT NOT NULL
+);
 """]
+
+ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
+
+
+def problem_fingerprints(tab: str, problems) -> list[str]:
+    """One stable id per problem: tab, severity, message with numbers blanked (so "as row 39" survives rows being
+    inserted), the row's cells, and which repeat of an identical problem it is."""
+    seen: dict[str, int] = {}
+    out = []
+    for p in problems:
+        get = p.__getitem__ if isinstance(p, sqlite3.Row) else lambda k: getattr(p, k)  # stored rows or SheetProblems
+        raw = get("raw") if isinstance(get("raw"), (list, tuple)) else json.loads(get("raw"))
+        base = json.dumps([tab, get("severity"), re.sub(r"\d+", "#", get("message")), list(raw)])
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        out.append(hashlib.sha256(f"{base}|{n}".encode()).hexdigest()[:24])
+    return out
 
 
 class StoreError(Exception):
@@ -209,6 +250,16 @@ class Store:
             raise StoreError(f"database schema v{v} is newer than this version of Checksum understands")
         for i in range(v, len(MIGRATIONS)):
             self.conn.executescript(f"BEGIN;\n{MIGRATIONS[i]}\nPRAGMA user_version = {i + 1};\nCOMMIT;")
+        self._backfill_fingerprints()
+
+    def _backfill_fingerprints(self) -> None:
+        """Problems stored before fingerprints existed get theirs (in the order they were stored)."""
+        tabs = [r["tab"] for r in self.conn.execute("SELECT DISTINCT tab FROM sheet_problems WHERE fingerprint = ''")]
+        with self.conn:
+            for tab in tabs:
+                rows = self.conn.execute("SELECT * FROM sheet_problems WHERE tab=? ORDER BY id", (tab,)).fetchall()
+                for r, fp in zip(rows, problem_fingerprints(tab, rows)):
+                    self.conn.execute("UPDATE sheet_problems SET fingerprint=? WHERE id=?", (fp, r["id"]))
 
     @property
     def schema_version(self) -> int:
@@ -378,6 +429,74 @@ class Store:
         return self.conn.execute("SELECT * FROM bank_txns WHERE statement_id=? ORDER BY posted, id",
                                  (statement_id,)).fetchall()
 
+    # ---- reconciliation ----
+
+    def recon_inputs(self):
+        """Everything the reconciler needs: sheet rows of every synced tab, bank/card transactions around those
+        months, and the months themselves."""
+        from .reconcile import BankRow, SheetRow, month_bounds
+
+        tabs = self.sheet_tabs()
+        months = sorted({(t["year"], t["month"]) for t in tabs})
+        if not months:
+            return [], [], []
+        lo = month_bounds(*months[0])[0] - timedelta(days=15)
+        hi = month_bounds(*months[-1])[1] + timedelta(days=15)
+        sheet = [SheetRow(f"{r['tab']}|{r['row_hash']}", r["tab"], r["year"], r["month"], r["row_number"],
+                          date.fromisoformat(r["entry_date"]), bool(r["day_known"]), r["amount_cents"], r["vendor"],
+                          r["category"])
+                 for r in self.conn.execute("""SELECT e.*, t.year, t.month FROM sheet_entries e
+                                               JOIN sheet_tabs t ON t.tab = e.tab ORDER BY e.tab, e.row_number""")]
+        bank = [BankRow(f"{r['account_id']}|{r['row_hash']}", r["id"], r["account_id"], r["account_name"],
+                        date.fromisoformat(r["posted"]), r["amount_cents"], r["description"])
+                for r in self.conn.execute("""SELECT t.*, a.name AS account_name FROM bank_txns t
+                                              JOIN accounts a ON a.id = t.account_id
+                                              WHERE t.posted BETWEEN ? AND ? ORDER BY t.posted, t.id""",
+                                           (lo.isoformat(), hi.isoformat()))]
+        return sheet, bank, months
+
+    def recon_decisions(self) -> dict[str, sqlite3.Row]:
+        return {r["fingerprint"]: r for r in self.conn.execute("SELECT * FROM recon_reviews")}
+
+    def decide_finding(self, fingerprint: str, decision: str, month: str, summary: str, note: str | None = None) -> None:
+        if decision == "reopen":
+            with self.conn:
+                self.conn.execute("DELETE FROM recon_reviews WHERE fingerprint=?", (fingerprint,))
+            return
+        if decision not in ("dismissed", "confirmed"):
+            raise StoreError("Decision must be dismissed, confirmed or reopen.")
+        note = (note or "").strip()[:500] or None
+        with self.conn:
+            self.conn.execute("""INSERT INTO recon_reviews (fingerprint, decision, note, month, summary, decided_at)
+                                 VALUES (?,?,?,?,?,?) ON CONFLICT (fingerprint) DO UPDATE SET decision=excluded.decision,
+                                 note=excluded.note, summary=excluded.summary, decided_at=excluded.decided_at""",
+                              (fingerprint, decision, note, month, summary[:300], _now()))
+
+    # ---- overview ----
+
+    def latest_statements(self) -> list[sqlite3.Row]:
+        """Each account's most recent statement (accounts with none are left out)."""
+        return self.conn.execute("""
+            SELECT s.*, a.name AS account_name, a.kind, a.owner FROM statements s JOIN accounts a ON a.id = s.account_id
+            WHERE s.period_end = (SELECT MAX(period_end) FROM statements s2 WHERE s2.account_id = s.account_id)
+            ORDER BY a.kind, a.name""").fetchall()
+
+    def continuity_problems(self) -> list[dict]:
+        """Between each account's consecutive statements: a gap (a statement may be missing) or a closing balance that
+        doesn't carry over into the next opening balance."""
+        out = []
+        for acct in self.accounts():
+            rows = self.conn.execute("SELECT * FROM statements WHERE account_id=? ORDER BY period_start",
+                                     (acct.id,)).fetchall()
+            for prev, nxt in zip(rows, rows[1:]):
+                gap = (date.fromisoformat(nxt["period_start"]) - date.fromisoformat(prev["period_end"])).days
+                if gap > CONTIGUOUS_MAX_DAYS:
+                    out.append(dict(account=acct, kind="gap", start=prev["period_end"], end=nxt["period_start"]))
+                elif gap > 0 and prev["closing_cents"] != nxt["opening_cents"]:
+                    out.append(dict(account=acct, kind="balance", start=prev["period_end"], end=nxt["period_start"],
+                                    closing=prev["closing_cents"], opening=nxt["opening_cents"]))
+        return out
+
     # ---- review: one month across all accounts ----
 
     def months(self) -> list[str]:
@@ -436,8 +555,9 @@ class Store:
                 [(tab, e.row_number, e.entry_date.isoformat(), e.amount_cents, e.vendor, e.category, e.notes,
                   json.dumps(e.raw), e.row_hash, int(e.day_known)) for e in entries])
             self.conn.executemany(
-                "INSERT INTO sheet_problems (tab,row_number,severity,message,raw) VALUES (?,?,?,?,?)",
-                [(tab, p.row_number, p.severity, p.message, json.dumps(p.raw)) for p in problems])
+                "INSERT INTO sheet_problems (tab,row_number,severity,message,raw,fingerprint) VALUES (?,?,?,?,?,?)",
+                [(tab, p.row_number, p.severity, p.message, json.dumps(p.raw), fp)
+                 for p, fp in zip(problems, problem_fingerprints(tab, problems))])
 
     def sheet_tabs(self) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM sheet_tabs ORDER BY year DESC, month DESC, tab").fetchall()
@@ -453,6 +573,68 @@ class Store:
         if tab is not None:
             q, args = q + " WHERE tab=?", [tab]
         return self.conn.execute(q + " ORDER BY severity, tab, row_number LIMIT ?", (*args, limit)).fetchall()
+
+    # ---- reviewing spending-log problems ----
+
+    def sheet_issues(self, status: str = "open", tab: str | None = None) -> list[sqlite3.Row]:
+        """Problems with their review decision. status: open (undecided), confirmed (needs fixing), dismissed, all."""
+        sql = ["""SELECT p.*, r.decision, r.note, r.decided_at FROM sheet_problems p
+                  LEFT JOIN sheet_reviews r ON r.fingerprint = p.fingerprint WHERE 1=1"""]
+        args: list = []
+        if status == "open":
+            sql.append("AND r.decision IS NULL")
+        elif status in ("confirmed", "dismissed"):
+            sql.append("AND r.decision = ?")
+            args.append(status)
+        if tab is not None:
+            sql.append("AND p.tab = ?")
+            args.append(tab)
+        sql.append("ORDER BY p.severity, p.tab, p.row_number")
+        return self.conn.execute(" ".join(sql), args).fetchall()
+
+    def issue_counts(self) -> dict[str, int]:
+        rows = self.conn.execute("""SELECT COALESCE(r.decision, 'open') AS status, COUNT(*) AS n FROM sheet_problems p
+                                    LEFT JOIN sheet_reviews r ON r.fingerprint = p.fingerprint GROUP BY 1""")
+        counts = {s: 0 for s in ISSUE_STATUSES}
+        counts.update({r["status"]: r["n"] for r in rows})
+        return counts
+
+    def fixed_issues(self) -> list[sqlite3.Row]:
+        """Problems you marked "needs fixing" that no longer appear: fixed in the sheet since."""
+        return self.conn.execute("""SELECT * FROM sheet_reviews r WHERE decision = 'confirmed' AND NOT EXISTS
+                                    (SELECT 1 FROM sheet_problems p WHERE p.fingerprint = r.fingerprint)
+                                    ORDER BY decided_at DESC""").fetchall()
+
+    def review_issue(self, fingerprint: str, decision: str, note: str | None = None) -> None:
+        """decision: dismissed ("not an issue"), confirmed ("needs fixing"), or reopen (forget the decision)."""
+        if decision == "reopen":
+            with self.conn:
+                self.conn.execute("DELETE FROM sheet_reviews WHERE fingerprint=?", (fingerprint,))
+            return
+        if decision not in ("dismissed", "confirmed"):
+            raise StoreError("Decision must be dismissed, confirmed or reopen.")
+        p = self.conn.execute("SELECT * FROM sheet_problems WHERE fingerprint=?", (fingerprint,)).fetchone()
+        if p is None:
+            raise StoreError("That problem no longer exists (the sheet changed since this page was loaded).")
+        note = (note or "").strip()[:500] or None
+        summary = f"{p['tab']} row {p['row_number']}: {p['message']}"
+        with self.conn:
+            self.conn.execute("""INSERT INTO sheet_reviews (fingerprint, decision, note, tab, summary, decided_at)
+                                 VALUES (?,?,?,?,?,?) ON CONFLICT (fingerprint) DO UPDATE SET
+                                 decision=excluded.decision, note=excluded.note, summary=excluded.summary,
+                                 decided_at=excluded.decided_at""",
+                              (fingerprint, decision, note, p["tab"], summary, _now()))
+
+    def sheet_entry(self, tab: str, row_number: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM sheet_entries WHERE tab=? AND row_number=?",
+                                 (tab, row_number)).fetchone()
+
+    def bank_matches(self, amount_cents: int, around: date, days: int = 4) -> list[sqlite3.Row]:
+        """Imported bank/card transactions with exactly this amount within `days` of `around`."""
+        lo, hi = (around - timedelta(days=days)).isoformat(), (around + timedelta(days=days)).isoformat()
+        return self.conn.execute("""SELECT t.*, a.name AS account_name FROM bank_txns t JOIN accounts a ON a.id = t.account_id
+                                    WHERE t.amount_cents = ? AND t.posted BETWEEN ? AND ? ORDER BY t.posted""",
+                                 (amount_cents, lo, hi)).fetchall()
 
     def record_sync(self, source: str, ok: bool, summary: dict) -> None:
         with self.conn:

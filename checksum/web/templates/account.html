@@ -38,6 +38,6 @@
   {% endfor %}
   </tbody>
 </table>
-{% else %}<p class="muted">Nothing imported yet. <a href="{{ url_for('index') }}">Check a statement</a> and use the Import button.</p>{% endif %}
+{% else %}<p class="muted">Nothing imported yet. <a href="{{ url_for('import_folder_page') }}">Import statements</a> into it.</p>{% endif %}
 <p><a href="{{ url_for('accounts') }}">&larr; All accounts</a></p>
 {% endblock %}

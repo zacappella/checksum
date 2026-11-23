@@ -26,5 +26,5 @@
   <p><a href="{{ url_for('statement_detail', statement_id=result.statement_id) }}">View the stored statement</a></p>
 {% endif %}
 {% if more %}<p><a href="{{ url_for('import_view', pid=pending_id) }}">&larr; Back to the other accounts in {{ filename }}</a></p>{% endif %}
-<p><a href="{{ url_for('index') }}">&larr; Check another statement</a></p>
+<p><a href="{{ url_for('import_folder_page', _anchor='single') }}">&larr; Check another statement</a></p>
 {% endblock %}

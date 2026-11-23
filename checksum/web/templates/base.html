@@ -8,13 +8,12 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="{{ url_for('index') }}">Checksum</a>
+  <a class="brand" href="{{ url_for('overview') }}">Checksum</a>
   <nav aria-label="Main">
-    <a href="{{ url_for('index') }}">Check a statement</a>
-    <a href="{{ url_for('import_folder_page') }}">Import</a>
-    <a href="{{ url_for('review') }}">Review</a>
-    <a href="{{ url_for('accounts') }}">Accounts</a>
-    <a href="{{ url_for('sheet') }}">Spending log</a>
+    {% set here = request.endpoint or "" %}
+    {% for ep, label in (("overview", "Overview"), ("reconcile_page", "Reconcile"), ("review", "Transactions"), ("sheet", "Spending log"), ("accounts", "Accounts"), ("import_folder_page", "Import")) %}
+    <a href="{{ url_for(ep) }}"{% if here == ep or (ep == "sheet" and here.startswith("sheet")) or (ep == "accounts" and here in ("account_detail", "statement_detail")) or (ep == "import_folder_page" and here.startswith("import")) %} aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
   </nav>
   <span class="badge neutral">Local only</span>
 </header>

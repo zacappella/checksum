@@ -136,7 +136,7 @@ class TestReviewPage(WebBase):
     def test_defaults_to_latest_month_across_accounts(self):
         code, html = self.page()
         self.assertEqual(code, 200)
-        self.assertIn("<h1>Review 2026-03</h1>", html)
+        self.assertIn("<h1>Transactions 2026-03</h1>", html)
         for name in ("Example FCU Checking 0004", "Example FCU Savings 0007", "Example FCU Visa"):
             self.assertIn(name, html)
         self.assertIn("7 transaction(s)", html)

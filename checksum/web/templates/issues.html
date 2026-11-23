@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Spending log issues &middot; Checksum{% endblock %}
+{% macro entry_row(e, label) %}
+<tr><th scope="row">{{ label }}</th><td class="muted">row {{ e.row_number }}</td>
+  <td class="nowrap">{% if e.day_known %}{{ e.entry_date }}{% else %}{{ e.entry_date[:7] }} (monthly){% endif %}</td>
+  <td>{{ e.vendor }}</td><td class="muted">{{ e.category or "" }}</td>
+  <td class="num {{ 'in' if e.amount_cents > 0 else 'out' }}">{{ e.amount_cents | flow }}</td><td class="muted">{{ e.notes or "" }}</td></tr>
+{% endmacro %}
+{% block main %}
+<h1>Spending log issues</h1>
+<p>Rows the sync couldn't read (errors) or that look suspicious (warnings). Decide on each one: <strong>Not an issue</strong>
+hides it for good, even after future syncs; <strong>Needs fixing</strong> keeps it on your list until you fix the sheet and
+sync again, when it's marked fixed automatically.</p>
+
+<nav class="tabs" aria-label="Filter issues">
+  {% for s, label in (("open", "To review"), ("confirmed", "Needs fixing"), ("dismissed", "Not an issue"), ("all", "All")) %}
+    <a href="{{ url_for('sheet_issues', status=s, tab=tab) }}"{% if s == status %} aria-current="page"{% endif %}>{{ label }}{% if s != "all" %} ({{ counts[s] }}){% endif %}</a>
+  {% endfor %}
+</nav>
+{% if tabs | length > 1 %}
+<form class="filters" method="get" action="{{ url_for('sheet_issues') }}">
+  <input type="hidden" name="status" value="{{ status }}">
+  <label>Tab <select name="tab"><option value="">All tabs</option>{% for t in tabs %}<option{{ " selected" if t == tab }}>{{ t }}</option>{% endfor %}</select></label>
+  <button type="submit">Show</button>
+</form>
+{% endif %}
+
+{% for c in issues %}{% set p = c.issue %}
+<section class="card issue" id="i-{{ p.fingerprint }}">
+  <h2>{{ p.tab }}{% if p.row_number %} &middot; row {{ p.row_number }}{% endif %}
+    <span class="badge {{ 'bad' if p.severity == 'error' else 'warn' }}">{{ p.severity }}</span>
+    {% if p.decision == "confirmed" %}<span class="badge warn">needs fixing</span>{% elif p.decision == "dismissed" %}<span class="badge">not an issue</span>{% endif %}</h2>
+  <p>{{ p.message }}</p>
+  {% if c.entry %}
+  <table class="compact">
+    <tbody>
+      {% if c.other %}{{ entry_row(c.other, "First") }}{% endif %}
+      {{ entry_row(c.entry, "This row" if c.other else "Row") }}
+    </tbody>
+  </table>
+  {% if c.matches %}
+    <p><strong>In your bank statements:</strong> {{ c.matches | length }} transaction(s) of exactly this amount nearby.</p>
+    <ul class="matches">{% for t in c.matches %}<li>{{ t.posted }} &middot; {{ t.account_name }} &middot; {{ t.description }}</li>{% endfor %}</ul>
+    {% if c.other %}<p class="muted">{{ "One bank charge for two sheet rows suggests a double entry." if c.matches | length == 1 else "Two or more bank charges suggest two real purchases." }}</p>{% endif %}
+  {% else %}
+    <p class="muted">No bank transaction of exactly this amount nearby in your imported statements (it may have been paid
+       from an account that isn't imported).</p>
+  {% endif %}
+  {% elif c.raw %}
+  <p class="muted">Cells as written: {% for cell in c.raw %}<code>{{ cell }}</code>{{ " " }}{% endfor %}</p>
+  {% endif %}
+  {% if p.note %}<p><strong>Your note:</strong> {{ p.note }}</p>{% endif %}
+
+  <form class="decide" method="post" action="{{ url_for('sheet_issue_decide') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="fingerprint" value="{{ p.fingerprint }}">
+    <input type="hidden" name="status" value="{{ status }}">
+    <input type="hidden" name="tab" value="{{ tab or '' }}">
+    {% if not loop.last %}<input type="hidden" name="next" value="i-{{ loop.nextitem.issue.fingerprint }}">{% endif %}
+    {% if p.decision %}
+      <button type="submit" name="decision" value="reopen" class="secondary">Undo: review again</button>
+    {% else %}
+      <label for="note-{{ loop.index }}">Note (optional)</label>
+      <input id="note-{{ loop.index }}" name="note" maxlength="500" placeholder="e.g. two rentals the same day">
+      <div class="buttons">
+        <button type="submit" name="decision" value="dismissed">Not an issue</button>
+        <button type="submit" name="decision" value="confirmed" class="secondary">Needs fixing</button>
+      </div>
+    {% endif %}
+  </form>
+</section>
+{% else %}
+<p class="muted">{{ {"open": "Nothing to review.", "confirmed": "Nothing marked as needing a fix.", "dismissed": "Nothing dismissed.", "all": "No issues."}[status] }}</p>
+{% endfor %}
+
+{% if fixed and status in ("open", "confirmed", "all") %}
+<h2>Fixed since you flagged them</h2>
+<ul>{% for r in fixed %}<li>{{ r.summary }} <span class="muted">(flagged {{ r.decided_at[:10] }}{% if r.note %}: {{ r.note }}{% endif %})</span></li>{% endfor %}</ul>
+{% endif %}
+<p><a href="{{ url_for('sheet') }}">&larr; Spending log</a></p>
+{% endblock %}

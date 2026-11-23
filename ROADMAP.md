@@ -1,6 +1,6 @@
 # Roadmap: Checksum (personal finance verifier)
 
-_Last updated: 2026-11-22. Update this file at the end of every session._
+_Last updated: 2026-11-23. Update this file at the end of every session._
 _Claude has no memory between sessions: start a new session by uploading this file (and the project tarball) and saying "continue from ROADMAP.md"._
 
 ## Goal
@@ -10,12 +10,12 @@ Checksum is a local web app that (1) ingests financial data, (2) **verifies that
 | Area | Decision |
 |---|---|
 | Language/stack | Python. **Flask + Jinja, server-rendered, no JavaScript, no CDN** (switched from FastAPI + HTMX on 2026-11-22: FastAPI isn't installable/testable in Claude's sandbox; business logic is framework-independent, so it's easy to revisit). SQLite. pandas/DuckDB for analytics. |
-| Hosting | Local only, bound to `127.0.0.1`. Run on demand on a laptop/desktop (no daemon, no scheduler). **Implemented:** per-run access token + SameSite=Strict session, Host allow-list, Origin check, CSRF, strict CSP (no scripts), no-store caching. |
+| Hosting | Local only, bound to `127.0.0.1`. Run on demand on a laptop/desktop (no daemon, no scheduler). **Implemented:** access token + SameSite=Strict session (token and session key kept 0600 in the data folder so restarts keep the URL; `serve --new-token` rotates), Host allow-list, Origin check, CSRF, strict CSP (no scripts), no-store caching. `serve` opens no browser tab unless `--open`. |
 | Cost | **Entirely free.** No paid services. |
 | LLMs | None for parsing: fully local. (Optional later: local model via Ollama.) |
 | Region/accounts | US banks and credit cards only. Two partners; shared and separate accounts. Person attribution is inferred from **account ownership** (each account has an owner: me / partner / joint). |
 | Source of truth | **Bank data is truth.** Sheet is checked against it. Sheets access is read-only; app produces a "fix list", never edits the sheet (revisit write-back later). |
-| Sheet format | One tab per month; one row per transaction: day, amount, category, vendor, etc. **No account column** (so matching is pooled across all accounts). Year/month come from tab name. |
+| Sheet format | One tab per month; one row per transaction: day, amount, category, vendor, etc. **No account column** (so matching is pooled across all accounts). Year/month come from tab name. **Confirmed on the real sheet:** CSV downloads named `<Month> - Budget`; `Cost` column for spending (positive) and `Payment` column for money in; fixed bills dated `Monthly` (no day); `Total Spent:` / `Total Earned:` / `Delta` summary rows. |
 | Categories | Hybrid: app owns a canonical taxonomy + mapping table from the sheet's labels; unmapped/inconsistent labels go to a cleanup queue; sheet-vs-rule category disagreement is a QC finding. |
 | History | Last few months. Design so history can be extended later (PDF backfill). |
 | Analysis features wanted | Category trends over time; recurring charges / subscription detection; anomaly alerts (unusual charges, price increases); savings opportunities + what-if scenarios. (Budgets-vs-actual not selected.) |
@@ -24,6 +24,8 @@ Checksum is a local web app that (1) ingests financial data, (2) **verifies that
 | Aggregators | SimpleFIN rejected (~$15/yr, not free). Plaid unlikely (free tier appears sandbox-only; unverified). Teller has a free developer tier (100 live connections, needs mTLS cert/key): **optional, pending decision**. |
 | Storage | stdlib `sqlite3` with a small versioned-migration runner (no Alembic). DB + config in `~/Library/Application Support/Checksum/` (override `CHECKSUM_HOME`), 0700/0600, outside the repo. Unverified statements can't enter the DB. |
 | Money | Integer cents, never floats. Sign: negative = money out/purchase, positive = money in. |
+| Institution configs | Real ones are `checksum/institutions/local_*.py` (git-ignored: back them up). Synthetic examples live in `tests/example_institutions/` so the app only knows real institutions. A module may define `CONFIGS` (several documents in one PDF); `pages` claims pages, `segment` splits sub-accounts, `undated` handles undated amount lines. A page that lists transactions but no config reads fails the whole PDF. |
+| Review decisions | Decisions on findings are stored against a content fingerprint (not row numbers), so they survive re-syncs and inserted rows. "Needs fixing" items close themselves when the underlying problem disappears. |
 
 ## Architecture
 adapters (pdf / csv-qfx / sheets / optional teller) -> raw immutable imports -> normalized tables -> reconciler -> findings -> analytics -> web UI.
@@ -33,41 +35,52 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 
 ## Status
 ### Done
-- [x] PDF statement parser (`checksum/`): config-driven line parser, integer-cent money handling, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe, CLI (`python -m checksum file.pdf --show | --dump-text`). 13 unit tests passing (**synthetic fixtures only**).
-- [x] Config suggester (`checksum/suggest.py`, `python -m checksum suggest`): drafts an institution config and uses the balance equation as an oracle to pick sections/signs/amount column; handles running-balance columns, Title Case headers, two-date cards, multi-page boilerplate (22 tests).
-- [x] Local web workbench (`python -m checksum serve`, `checksum/web/`): upload -> parse -> balance check -> transactions + flagged extracted text; unknown layouts show a verified/unverified draft config. Token/Host/Origin/CSRF/CSP security, no JS, nothing persisted (27 tests; also run against the real server with curl). **Not yet visually checked in a browser by Claude.**
-- [x] CLI restructured into `parse` / `suggest` / `serve`; institution configs auto-discovered (`local_*.py` git-ignored).
-- [x] `scripts/apply_drop.py`: applies downloaded tarballs/patches safely and deletes them on success (18 tests).
-- [x] `scripts/prompt-prep.py`: safe repo snapshot + secret/card scan + ready-to-paste session prompt (15 tests).
-- [x] `scripts/integrity.py`: manifest/verify/compare drift checker; digest embedded in prompt-prep's prompt (22 tests).
-- [x] SQLite storage (`checksum/store.py`, `paths.py`): accounts with owners, statements, bank_txns with row-hash dedupe; unverified statements refused in the storage layer; atomic imports (rollback tested); continuity checks (gaps, overlaps, opening/closing hand-off); DB/config outside the repo with 0700/0600. CLI: `accounts add|list`, `import`. 
-- [x] Spending-log reader (`sheetparse.py`, `sheets.py`, `config.py`): month-tab detection, tolerant date/amount parsing, header aliases + overrides, sign convention + income categories, duplicate/zero/out-of-month/missing-vendor warnings, unreadable rows kept as errors with their original cells; CSV-folder source and read-only Google source (service account); change detection per tab; vanished tabs reported not deleted. CLI: `sheet init|sync|tabs|problems`.
-- [x] Web: Import button (parsed statement held in memory 15 min), Accounts, statement view/delete, Spending-log page with Sync. Total: 214 tests. **Google source is tested against a fake HTTP session only; a live Google call has never been run (first real sync is the test).**
+- [x] PDF statement parser: config-driven line parser, integer-cent money, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe.
+- [x] **Multi-statement PDFs**: one PDF -> one statement per account (`pages`, `segment`, `CONFIGS`); period from closing date + cycle length; year-less period starts; undated transaction lines; fail-closed when a transactions page is read by no config.
+- [x] **Real institutions onboarded** (local configs): a credit union (card + a statement covering several share accounts), a store card (incl. Daily Cash Adjustment lines, installments ignored), airline card. All 49 statements May-Oct 2026 tie out to the cent and chain month to month.
+- [x] Config suggester (`suggest`), with the balance equation as oracle.
+- [x] SQLite storage: accounts (owner, institution, last4; editable), statements, bank_txns; unverified statements refused in the storage layer; atomic imports; continuity checks; migrations v1-v3; `reset` command (asks first; keeps config).
+- [x] Imports: single statement (web, CLI `import --account KEY=ACCOUNT`), whole folder (web Import page with preview, CLI `import-folder [--create-accounts --owner] [--dry-run]`); statements matched to accounts by institution + last-4; re-runs only add what's new.
+- [x] Spending-log reader: CSV folder + read-only Google source; Google-style CSV names (`Spreadsheet - Tab`); separate income column (`Payment`); `-` amounts; `Monthly` rows (dated the 1st, `day_known` = false); summary rows skipped. Real Sep/Oct tabs: 0 errors, totals match the sheet's own summary rows.
+- [x] Spending-log **Issues** queue: errors and warnings with context (duplicate pairs side by side, bank transactions of the same amount nearby); decisions Not an issue / Needs fixing / undo, persisted across syncs; fixed items detected.
+- [x] Web UI: **Overview** home (needs attention: open issues, missing statements, balance hand-off mismatches, accounts without statements, stale/failed sync; balances; getting-started checklist), **Review** (one month across accounts, filter, search), Spending log, Accounts (edit), Import (folder + single statement). `serve --reload` for development.
+- [x] Helper scripts: `apply_drop.py`, `prompt-prep.py`, `integrity.py` (patch workflow when no direct repo access).
+- Tests: synthetic fixtures only.
+
+- [x] **Reconciler + Reconcile page** (`checksum/reconcile.py`, `/reconcile`; design below): exact, split-charge and amount-differs matching across all synced months; transfers, card payments, reversals and dividends set aside; findings reviewable (Not an issue / Other account / Needs fixing, fixed detection); open findings on the Overview. On real data (Oct 2026): 54 matched, 2 amount differs, 7 only in statements, 50 only in the sheet (mostly the partner's accounts, not imported), 21 set aside. Configurable via `[reconcile]` in config.toml.
+- Tests: 284.
 
 ### Next up (suggested order)
-- [ ] Onboard real institutions (blocked on user: run `serve` or `suggest --install` on one statement per institution; if a draft is UNVERIFIED, share the redacted `parse --dump-text` output)
-- [ ] First live Google sync (blocked on user: service account setup per README; report any error text)
-- [ ] CSV/QFX importer (the free non-PDF data path; optional if PDFs parse well)
-- [ ] Category taxonomy + sheet-label mapping + cleanup queue
-- [ ] Reconciler: matching, transfer/card-payment detection, findings
-- [ ] Web UI: monthly reconciliation dashboard + review queue
-- [ ] Analytics: category trends, recurring detection, anomalies (robust median/MAD; show confidence given short history), what-if
-- [ ] Optional: Teller adapter (if approved)
-- [ ] Optional: OCR (Tesseract) for scanned PDFs; local LLM fallback parsing
+- [ ] Category taxonomy + sheet-label mapping + cleanup queue (labels include free text like "Mom's Birthday").
+- [ ] Analytics: category trends, recurring/subscription detection, anomalies (robust median/MAD; show confidence given ~6 months of history), what-if.
+- [ ] Import the partner's accounts (a card and a bank) once privacy is decided (Open question 5); until then their sheet rows can't match.
+- [ ] Missing statements found by the continuity check: airline card June and August 2026.
+- [ ] Lower priority: first live Google sync (CSV works); CSV/QFX importer; OCR for scanned PDFs; optional Teller adapter.
+
+### Reconciler design (agreed and built 2026-11-23)
+- Per spending-log month: match each sheet row to one bank/card transaction across all imported accounts (pooled: the sheet has no account column). Same sign, exact amount; date window: bank date from 2 days before to 6 days after the sheet date; `Monthly` rows match anywhere in the month (+/- 5 days). Optimal, not first-come: within an amount, assign in date order.
+- Second pass for near misses: same vendor words, close date, amount differs (tips, pending vs posted) -> "amount differs" finding.
+- Bank side excludes money moving between your own accounts: pairs of opposite amounts in two imported accounts within 4 days, plus configurable description patterns (card payments, share transfers). Excluded rows are listed, not hidden; a sheet row that records a transfer still matches.
+- Findings: in the sheet but not in any statement; in a statement but not in the sheet; amount differs. Reviewable like Issues (Not an issue / Needs fixing, with notes; persisted by fingerprint). Expect sheet rows paid from accounts that aren't imported (the partner's bank and card) to show as sheet-only until those accounts are imported.
+- Nav: Overview, Reconcile, Transactions (the former Review page), Spending log, Accounts, Import.
+- Known gaps: money in/out of Apple Cash (not an imported account) shows as "only in statements" unless `apple cash` is added to `transfer_patterns`; a refund is set aside with its charge only when neither is in the sheet.
 
 ## Working agreement
 - When the session is linked to the user's Mac (Claude desktop app, folder granted), Claude can read and write the repo directly; otherwise the patch workflow below applies. Either way, Claude cannot see git history/status unless it has a shell on the device, so verify with `integrity.py` and commit yourself.
+- With the desktop app linked (current setup), Claude works in the repo directly and runs the tests and the real app; the patch workflow is only a fallback.
 - Without a link: Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; Claude states the expected integrity digest of the final tree; the user runs `python3 scripts/apply_drop.py`, `git add -A`, `python3 scripts/integrity.py verify <digest>`, reviews `git diff`, runs tests, commits. On a failed verify, paste `integrity.py manifest` into the chat for a file-level diff.
 - Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
 
 ## Open questions
 1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
-2. Which institutions/account types does each partner have? Need redacted statement layouts + a CSV/QFX sample from each.
-3. **Sheet assumptions to confirm** (defaults I chose without knowing): spending is typed as *positive* numbers (`spending_sign`); income rows are in categories listed in `income_categories`; headers are Day/Date, Amount, Vendor, Category, Notes (aliases accepted); tabs are named by month. Still unknown: how splits, cash and refunds are entered, and whether layouts changed across months.
-4. UI feedback: run `python -m checksum serve`, upload a synthetic or real statement, and say what's confusing, ugly, or missing (Claude has only tested behavior, not the look).
+2. ~~Which institutions?~~ Answered: a credit union and two cards. Partner: a card and a bank: not imported yet. credit union line-of-credit layout and Visa transaction lines not yet seen (no activity).
+3. ~~Sheet assumptions~~ Mostly answered (see Sheet format). Still unknown: how splits, cash and refunds are entered.
+   _Original note:_ **Sheet assumptions to confirm** (defaults I chose without knowing): spending is typed as *positive* numbers (`spending_sign`); income rows are in categories listed in `income_categories`; headers are Day/Date, Amount, Vendor, Category, Notes (aliases accepted); tabs are named by month. Still unknown: how splits, cash and refunds are entered, and whether layouts changed across months.
+4. ~~UI feedback~~ Ongoing: the user drives the real UI; Claude checks pages in the browser pane.
 5. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
 
 ## Session log
+- 2026-11-23 (later): Real data end to end. Multi-statement PDFs (credit union), configs for the real institutions, folder import (CLI + web), reset, account editing, Review/Overview/Issues pages, stable serve URL, spending-log layout support (Payment column, Monthly rows, Google CSV names). Fixed: same-origin form posts refused (`Origin: null`), suggest crash on masked account numbers, cards matched to the wrong account in bulk import, preview not seeing already-imported statements. Then the reconciler + Reconcile page (Review renamed Transactions). 284 tests.
 - 2026-11-23: Rebuilt the storage layer after the sandbox reset; added the spending-log reader (CSV + Google), CLI commands and web pages. Python 3.11+ now required (tomllib). Fixed fd leak on corrupt PDFs and a connection leak on failed Store init. 214 tests.
 - 2026-11-22 (newest): PDF parsing + UI: config suggester with balance-equation oracle, Flask web workbench, CLI subcommands, auto-discovered configs; switched web stack to Flask (see Decisions).
 - 2026-11-22 (latest): Added `scripts/integrity.py` (drift checker) and wired its digest into prompt-prep.

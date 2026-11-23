@@ -43,16 +43,13 @@
 {% if last %}<p class="muted">Last sync: {{ last.finished_at }} ({{ "ok" if last.ok else "failed" }}).</p>{% endif %}
 {% else %}<p class="muted">Nothing synced yet.</p>{% endif %}
 
-{% if problems %}
-<h2>Rows to review</h2>
-<table>
-  <thead><tr><th>Tab</th><th>Row</th><th>Problem</th></tr></thead>
-  <tbody>
-  {% for p in problems %}
-    <tr><td>{{ p.tab }}</td><td>{{ p.row_number or "tab" }}</td>
-        <td class="{{ 'out' if p.severity == 'error' }}">{{ "&#10007; " | safe if p.severity == "error" else "&#9888; " | safe }}{{ p.message }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+<h2>Issues</h2>
+{% if counts.open %}
+  <div class="banner warn" role="status"><strong>&#9888; {{ counts.open }} row(s) to review.</strong>
+    <a href="{{ url_for('sheet_issues') }}">Review them</a>: mark each as not an issue, or as needing a fix.</div>
+{% elif tabs %}
+  <p class="muted">Nothing to review.</p>
 {% endif %}
+{% if counts.confirmed %}<p><a href="{{ url_for('sheet_issues', status='confirmed') }}">{{ counts.confirmed }} marked as needing a fix</a>.</p>{% endif %}
+{% if counts.dismissed %}<p class="muted"><a href="{{ url_for('sheet_issues', status='dismissed') }}">{{ counts.dismissed }} dismissed as not an issue</a>.</p>{% endif %}
 {% endblock %}

@@ -30,7 +30,8 @@ class Base(unittest.TestCase):
         c = client or self.client
         r = c.get(f"/?token={TOKEN}", follow_redirects=True)
         self.assertEqual(r.status_code, 200)
-        return re.search(r'name="csrf_token" value="([^"]+)"', r.get_data(as_text=True)).group(1)
+        page = c.get("/import-folder").get_data(as_text=True)  # a page that always has a form
+        return re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
 
     def pdf(self, lines, name="s.pdf") -> bytes:
         path = os.path.join(self.tmp, name)
@@ -213,7 +214,9 @@ class TestUploadValidation(Base):
 class TestIndex(Base):
     def test_lists_known_formats_and_has_upload_form(self):
         self.login()
-        html = self.client.get("/").get_data(as_text=True)
+        r = self.client.get("/check")  # the old start page now redirects to the Import page's single-statement section
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/import-folder#single"))
+        html = self.client.get("/import-folder").get_data(as_text=True)
         self.assertIn("ACME Credit Union (checking)", html)
         self.assertIn("Example Visa (card)", html)
         self.assertIn('enctype="multipart/form-data"', html)

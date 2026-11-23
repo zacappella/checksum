@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Review {{ month }} &middot; Checksum{% endblock %}
+{% block title %}Transactions {{ month }} &middot; Checksum{% endblock %}
 {% block main %}
-<h1>Review{% if month %} {{ month }}{% endif %}</h1>
+<h1>Transactions{% if month %} {{ month }}{% endif %}</h1>
 {% if not months %}
   <p class="muted">Nothing imported yet. <a href="{{ url_for('import_folder_page') }}">Import a folder of statements</a>
-     (or <a href="{{ url_for('index') }}">one at a time</a>), then come back here.</p>
+     (or <a href="{{ url_for('import_folder_page', _anchor='single') }}">one at a time</a>), then come back here.</p>
 {% else %}
 <form class="filters" method="get" action="{{ url_for('review') }}" role="search">
   <label>Month

@@ -24,24 +24,27 @@ import threading
 import time
 import webbrowser
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Flask, Response, abort, g, redirect, render_template, request, session
+from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
 
 from ..bulk import import_folder
-from ..config import ConfigError, load_sheet_config, load_statements_folder
+from ..config import ConfigError, load_reconcile_rules, load_sheet_config, load_statements_folder
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
 from ..money import fmt_cents
 from ..paths import data_dir, ensure_private_dir
+from ..reconcile import reconcile
 from ..paths import db_path as default_db_path
 from ..sheets import SourceError, build_source, sync_sheet
-from ..store import KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError, suggest_account
+from ..store import (ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError,
+                     suggest_account)
 from .analysis import Analysis, analyze_pdf_file
 
 PENDING_TTL = 15 * 60
+SYNC_STALE_DAYS = 7  # the overview nudges you to sync the spending log after this long
 PENDING_MAX = 10
 
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -61,7 +64,7 @@ class Upload:
 
 def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, source_factory=build_source,
                config_loader=load_sheet_config, secret_key: bytes | None = None,
-               folder_default=load_statements_folder) -> Flask:
+               folder_default=load_statements_folder, rules_loader=load_reconcile_rules) -> Flask:
     app = Flask(__name__)
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
@@ -129,9 +132,120 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     def too_large(_):
         return error_page(f"That file is larger than the {max_mb} MB limit.", 413)
 
+    def run_reconcile():
+        """(results by month, decisions, config error). Cheap: a few hundred rows, recomputed per request."""
+        st = store()
+        try:
+            rules, err = rules_loader(), None
+        except ConfigError as e:
+            rules, err = None, str(e)
+        sheet, bank, months = st.recon_inputs()
+        return reconcile(sheet, bank, months, rules), st.recon_decisions(), err
+
+    @app.get("/reconcile")
+    def reconcile_page():
+        results, decisions, rules_error = run_reconcile()
+        months = sorted(results, reverse=True)
+        month = request.args.get("month") or (months[0] if months else "")
+        if months and month not in results:
+            abort(404, "No synced spending-log tab for that month.")
+        status = request.args.get("status", "open")
+        if status not in ISSUE_STATUSES + ("all",):
+            abort(400, "Unknown status.")
+        r = results.get(month)
+        counts = {s: 0 for s in ISSUE_STATUSES}
+        shown = []
+        fixed = []
+        if r is not None:
+            for f in r.findings:
+                d = decisions.get(f.fingerprint)
+                st_ = d["decision"] if d else "open"
+                counts[st_] += 1
+                if status in ("all", st_):
+                    shown.append((f, d))
+            current = {f.fingerprint for f in r.findings}
+            fixed = [d for d in decisions.values() if d["month"] == month and d["decision"] == "confirmed"
+                     and d["fingerprint"] not in current]
+        return render_template("reconcile.html", months=months, month=month, r=r, status=status, counts=counts,
+                               shown=shown, fixed=fixed, rules_error=rules_error)
+
+    @app.post("/reconcile/decide")
+    def reconcile_decide():
+        f = request.form
+        month, fp = f.get("month", ""), f.get("fingerprint", "")
+        results, _, _ = run_reconcile()
+        finding = next((x for x in (results.get(month).findings if month in results else []) if x.fingerprint == fp), None)
+        decision = f.get("decision", "")
+        note = f.get("note")
+        if decision == "other_account":  # one-click "paid from an account that isn't imported"
+            decision, note = "dismissed", note or "Paid from an account that isn't imported."
+        if finding is None and decision != "reopen":
+            return error_page("That finding no longer exists (the data changed since this page was loaded).", 400)
+        try:
+            store().decide_finding(fp, decision, month, finding.summary if finding else "", note)
+        except StoreError as e:
+            return error_page(str(e), 400)
+        back = f.get("status") if f.get("status") in ISSUE_STATUSES + ("all",) else "open"
+        return redirect(url_for("reconcile_page", month=month, status=back) + f"#{f.get('next', '')}")
+
     @app.get("/")
-    def index():
-        return render_template("index.html", configs=ALL_CONFIGS, load_errors=LOAD_ERRORS)
+    def overview():
+        st = store()
+        accounts, stats = st.accounts(), st.account_stats()
+        tabs, last, counts = st.sheet_tabs(), st.last_sync(), st.issue_counts()
+        try:
+            sheet_cfg, sheet_error = config_loader(), None
+        except ConfigError as e:
+            sheet_cfg, sheet_error = None, str(e)
+
+        attention = []  # (level, text, link, link text): what's waiting on you, most important first
+        results, decisions, _ = run_reconcile()
+        for month in sorted(results, reverse=True):
+            n = sum(f.fingerprint not in decisions for f in results[month].findings)
+            if n:
+                attention.append(("warn", f"{month}: {n} difference(s) between the spending log and your statements to review.",
+                                  url_for("reconcile_page", month=month), "Reconcile"))
+        if counts["open"]:
+            attention.append(("warn", f"{counts['open']} spending-log row(s) to review.", url_for("sheet_issues"), "Review"))
+        if counts["confirmed"]:
+            attention.append(("warn", f"{counts['confirmed']} spending-log row(s) you marked as needing a fix in the sheet.",
+                              url_for("sheet_issues", status="confirmed"), "See them"))
+        for c in st.continuity_problems():
+            a = c["account"]
+            if c["kind"] == "gap":
+                text = f"{a.name}: no statement covers {c['start']} to {c['end']}; one may be missing."
+            else:
+                text = (f"{a.name}: the {c['start']} closing balance ({fmt_cents(c['closing'])}) doesn't match the next "
+                        f"opening balance ({fmt_cents(c['opening'])}).")
+            attention.append(("warn", text, url_for("account_detail", account_id=a.id), "Account"))
+        for a in accounts:
+            if not stats[a.id]["statements"]:
+                attention.append(("info", f"No statements imported for {a.name} yet.", url_for("import_folder_page"),
+                                  "Import"))
+        if sheet_error is None:
+            if last is None:
+                attention.append(("info", "The spending log has never been synced.", url_for("sheet"), "Sync"))
+            elif not last["ok"]:
+                attention.append(("bad", "The last spending-log sync failed.", url_for("sheet"), "Details"))
+            else:
+                age = (datetime.now(timezone.utc) - datetime.fromisoformat(last["finished_at"])).days
+                if age >= SYNC_STALE_DAYS:
+                    attention.append(("info", f"The spending log was last synced {age} days ago.", url_for("sheet"), "Sync"))
+
+        steps = [  # getting started: shown until each is done
+            ("Import your statements", any(s["statements"] for s in stats.values()), url_for("import_folder_page")),
+            ("Set up the spending log (config.toml)", sheet_error is None, url_for("sheet")),
+            ("Sync the spending log", bool(tabs), url_for("sheet")),
+        ]
+        months = st.months()
+        return render_template("overview.html", attention=attention, steps=steps,
+                               setup_done=all(done for _, done, _ in steps), latest=st.latest_statements(),
+                               month=months[0] if months else None, last=last, tabs=tabs, sheet_error=sheet_error,
+                               sheet_ok=sheet_cfg is not None)
+
+    @app.get("/check")
+    def index():  # the old start page: checking one statement now lives on the Import page
+        return redirect(url_for("import_folder_page") + "#single")
 
     def store() -> Store:
         if "store" not in g:
@@ -208,7 +322,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                          "unreadable")
                 ctx["counts"] = [(s, n) for s in order if (n := sum(r.status == s for r in ctx["results"]))]
                 ctx["pending"] = sum(r.status == "would import" for r in ctx["results"])
-        return render_template("import_folder.html", **ctx), (400 if ctx["error"] else 200)
+        return render_template("import_folder.html", configs=ALL_CONFIGS, load_errors=LOAD_ERRORS, **ctx), \
+            (400 if ctx["error"] else 200)
 
     @app.get("/import/<pid>")
     def import_view(pid: str):
@@ -341,7 +456,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             source_where = str(cfg.csv_dir) if cfg.source == "csv" else None
         except ConfigError as e:
             config_error, source_kind, source_where = str(e), None, None
-        return dict(tabs=st.sheet_tabs(), last=st.last_sync(), problems=st.sheet_problems(limit=40),
+        return dict(tabs=st.sheet_tabs(), last=st.last_sync(), counts=st.issue_counts(),
                     config_error=config_error, source_kind=source_kind, source_where=source_where, **extra)
 
     @app.get("/sheet")
@@ -357,6 +472,43 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         except (ConfigError, SourceError) as e:
             sync_error = str(e)
         return render_template("sheet.html", **sheet_context(report=report, sync_error=sync_error))
+
+    def issue_context(p) -> dict:
+        """What helps decide: the row as stored, the row it duplicates, and bank transactions with the same amount."""
+        st = store()
+        ctx = {"issue": p, "raw": json.loads(p["raw"]), "entry": None, "other": None, "matches": []}
+        entry = st.sheet_entry(p["tab"], p["row_number"]) if p["row_number"] else None
+        if entry is not None:
+            ctx["entry"] = entry
+            m = re.search(r"as row (\d+)", p["message"])
+            if m:
+                ctx["other"] = st.sheet_entry(p["tab"], int(m.group(1)))
+            d = date.fromisoformat(entry["entry_date"])
+            ctx["matches"] = (st.bank_matches(entry["amount_cents"], d) if entry["day_known"] else
+                              st.bank_matches(entry["amount_cents"], d.replace(day=15), days=17))
+        return ctx
+
+    @app.get("/sheet/issues")
+    def sheet_issues():
+        status = request.args.get("status", "open")
+        if status not in ISSUE_STATUSES + ("all",):
+            abort(400, "Unknown status.")
+        tab = request.args.get("tab") or None
+        st = store()
+        return render_template("issues.html", status=status, tab=tab, counts=st.issue_counts(),
+                               issues=[issue_context(p) for p in st.sheet_issues(status, tab)],
+                               fixed=st.fixed_issues(), tabs=[t["tab"] for t in st.sheet_tabs()])
+
+    @app.post("/sheet/issues/decide")
+    def sheet_issue_decide():
+        f = request.form
+        try:
+            store().review_issue(f.get("fingerprint", ""), f.get("decision", ""), f.get("note"))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        back = f.get("status") if f.get("status") in ISSUE_STATUSES + ("all",) else "open"
+        tab = f.get("tab") or None
+        return redirect(url_for("sheet_issues", status=back, tab=tab) + f"#{f.get('next', '')}")
 
     @app.get("/sheet/tab")
     def sheet_tab():

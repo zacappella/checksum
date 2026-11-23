@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Overview &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Overview</h1>
+
+{% if not setup_done %}
+<section class="card">
+  <h2>Getting started</h2>
+  <ol class="steps">
+    {% for label, done, href in steps %}
+    <li class="{{ 'done' if done }}">{% if done %}<span aria-hidden="true">&#10003;</span> {{ label }} <span class="muted">(done)</span>
+        {% else %}<a href="{{ href }}">{{ label }}</a>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<h2>Needs attention</h2>
+{% if attention %}
+<ul class="attention">
+  {% for level, text, href, link in attention %}
+  <li class="{{ level }}"><span>{{ text }}</span> <a href="{{ href }}">{{ link }} &rarr;</a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="banner ok" role="status"><strong>&#10003; Nothing needs your attention.</strong></p>
+{% endif %}
+
+<div class="actions">
+  <a class="button" href="{{ url_for('import_folder_page') }}">Import statements</a>
+  {% if sheet_ok %}
+  <form method="post" action="{{ url_for('sheet_sync') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Sync spending log</button>
+  </form>
+  {% endif %}
+  {% if month %}<a class="button secondary" href="{{ url_for('review', month=month) }}">Transactions {{ month }}</a>{% endif %}
+</div>
+
+<h2>Balances</h2>
+{% if latest %}
+<p class="muted">Each account's closing balance on its most recent imported statement.</p>
+<table>
+  <thead><tr><th>Account</th><th>Owner</th><th>As of</th><th class="num">Balance</th></tr></thead>
+  <tbody>
+  {% for s in latest %}
+    <tr><td><a href="{{ url_for('account_detail', account_id=s.account_id) }}">{{ s.account_name }}</a>{% if s.kind == "card" %} <span class="muted">(card: owed)</span>{% endif %}</td>
+        <td>{{ s.owner }}</td>
+        <td class="nowrap"><a href="{{ url_for('statement_detail', statement_id=s.id) }}">{{ s.period_end }}</a></td>
+        <td class="num">{{ s.closing_cents | money }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">No statements imported yet. <a href="{{ url_for('import_folder_page') }}">Import a folder of statements</a>.</p>
+{% endif %}
+
+<h2>Spending log</h2>
+{% if sheet_error %}
+<p class="muted">Not set up yet: <a href="{{ url_for('sheet') }}">how to set it up</a>.</p>
+{% elif tabs %}
+<p>{{ tabs | length }} month tab(s), {{ tabs | sum(attribute="entries") }} entries{% if last %}; last synced
+   {{ last.finished_at[:16] | replace("T", " ") }} UTC{% endif %}. <a href="{{ url_for('sheet') }}">Open the spending log &rarr;</a></p>
+{% else %}
+<p class="muted">Set up but not synced yet. <a href="{{ url_for('sheet') }}">Sync it</a>.</p>
+{% endif %}
+{% endblock %}

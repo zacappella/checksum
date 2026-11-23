@@ -50,6 +50,33 @@ written until you click Import. Running it again later only adds what's new.</p>
   {% endif %}
 {% endif %}
 
+<h2 id="single">Check a single statement</h2>
+<p>Upload one bank or credit-card statement PDF to see how it parses and whether its opening balance plus every
+transaction equals the closing balance printed on it, then import it if you like. Unknown layouts get a draft config.</p>
+<form class="card" method="post" action="{{ url_for('import_statement') }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="statement">Statement PDF (up to {{ max_mb }} MB)</label>
+  <input id="statement" type="file" name="statement" accept="application/pdf,.pdf" required>
+  <button type="submit">Analyze</button>
+  <p class="muted">The file is written to a private temporary folder while it is analyzed, then deleted. Nothing is stored.</p>
+</form>
+
+<h3>Statement formats Checksum knows</h3>
+{% if configs %}
+<table>
+  <thead><tr><th>Institution / format</th><th>Account type</th></tr></thead>
+  <tbody>
+  {% for c in configs %}<tr><td>{{ c.institution }}</td><td>{{ "Credit card" if c.kind.value == "card" else "Bank account" }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">None yet. Upload a statement and Checksum will draft a config for it.</p>
+{% endif %}
+{% if load_errors %}
+<div class="banner warn" role="alert"><strong>&#9888; Some institution configs failed to load:</strong>
+  <ul>{% for e in load_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+
 <h2>Spending log</h2>
 <p>Your spreadsheet is synced on the <a href="{{ url_for('sheet') }}">Spending log</a> page (<em>Sync now</em>).</p>
 {% endblock %}
