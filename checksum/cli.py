@@ -221,7 +221,7 @@ def cmd_import_folder(a) -> int:
     for r in results:
         into = f" -> {r.account}" if r.account else ""
         print(f"{r.status.upper():<17} {r.statement or r.file}{into}" + (f"  ({r.detail})" if r.detail else ""))
-    order = ("imported", "would import", "already imported", "rejected", "no account", "unreadable")
+    order = ("imported", "would import", "would replace", "already imported", "rejected", "no account", "unreadable")
     counts = {s: sum(r.status == s for r in results) for s in order}
     print("\n" + ", ".join(f"{n} {s}" for s, n in counts.items() if n) if results else "No statement PDFs found.")
     if a.dry_run:

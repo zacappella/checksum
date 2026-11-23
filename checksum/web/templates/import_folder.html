@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Import a folder &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Import a folder</h1>
+<p>Reads every statement PDF in a folder, checks each one, and stores those whose balances tie out in the matching
+account (same institution, and the same last 4 digits for credit-union sub-accounts). Preview first: nothing is
+written until you click Import. Running it again later only adds what's new.</p>
+
+<form class="card" method="post" action="{{ url_for('import_folder_page') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="folder">Folder on this computer</label>
+  <input id="folder" name="folder" required value="{{ folder }}" placeholder="~/Documents/Bank Statements/2026">
+  <label><input type="checkbox" name="create" value="1"{{ " checked" if create }}> Create an account for any
+    statement that has none yet</label>
+  <label for="owner">Owner for new accounts</label>
+  <select id="owner" name="owner">{% for o in owners %}<option value="{{ o }}"{{ " selected" if o == owner }}>{{ o }}</option>{% endfor %}</select>
+  <p class="muted">You can rename new accounts and change their owner afterwards on the Accounts page.</p>
+  <button type="submit" name="action" value="preview">Preview</button>
+</form>
+
+{% if error %}<div class="banner bad" role="alert"><strong>&#10007; {{ error }}</strong></div>{% endif %}
+
+{% if results is not none %}
+  {% if not results %}
+    <div class="banner warn" role="status"><strong>&#9888; No PDFs in that folder.</strong></div>
+  {% else %}
+    <div class="banner {{ 'ok' if applied else 'warn' if pending else 'ok' }}" role="status">
+      <strong>{{ "Imported." if applied else "Preview: nothing has been written yet." }}</strong>
+      {% for s, n in counts %}{{ n }} {{ s }}{{ ", " if not loop.last else "." }}{% endfor %}</div>
+    {% if not applied and pending %}
+    <form method="post" action="{{ url_for('import_folder_page') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="folder" value="{{ folder }}">
+      {% if create %}<input type="hidden" name="create" value="1">{% endif %}
+      <input type="hidden" name="owner" value="{{ owner }}">
+      <button type="submit" name="action" value="import">Import {{ pending }} statement(s)</button>
+    </form>
+    {% endif %}
+    <table>
+      <thead><tr><th>Result</th><th>Statement</th><th>Account</th><th>Details</th></tr></thead>
+      <tbody>
+      {% for r in results %}
+        <tr><td class="nowrap {{ 'in' if r.status in ('imported', 'would import') else 'out' if r.status in ('rejected', 'unreadable', 'no account') else 'muted' }}">{{ r.status }}</td>
+            <td>{{ r.statement or r.file }}{% if r.statement %}<br><span class="muted">{{ r.file }}</span>{% endif %}</td>
+            <td>{{ r.account }}</td><td class="muted">{{ r.detail }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if applied %}<p><a href="{{ url_for('review') }}">Review what was imported &rarr;</a></p>{% endif %}
+  {% endif %}
+{% endif %}
+
+<h2>Spending log</h2>
+<p>Your spreadsheet is synced on the <a href="{{ url_for('sheet') }}">Spending log</a> page (<em>Sync now</em>).</p>
+{% endblock %}

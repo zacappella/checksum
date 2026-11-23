@@ -78,7 +78,10 @@ def import_folder(store: Store, folder: Path, *, create_owner: str | None = None
             out.append(Outcome(name, what, "no account", hint))
             continue
         if dry_run:
-            out.append(Outcome(name, what, "would import", "", acct.name))
+            if store.has_statement(acct.id, stmt):
+                out.append(Outcome(name, what, "would replace" if replace else "already imported", "", acct.name))
+            else:
+                out.append(Outcome(name, what, "would import", "", acct.name))
             continue
         try:
             r = store.import_statement(acct.id, stmt, replace=replace)

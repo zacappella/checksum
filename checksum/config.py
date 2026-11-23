@@ -43,6 +43,10 @@ income_categories = ["Income", "Paycheck"]
 # category = "Category"
 # notes = "Notes"
 # income = "Payment"   # a second amount column for money coming in, if your sheet has one
+
+[statements]
+# Where you save statement PDFs: the default folder for "Import a folder" in the web UI.
+# folder = "~/Documents/Bank Statements/2026"
 '''
 
 SHEET_ID_RE = re.compile(r"[A-Za-z0-9_-]{20,}")
@@ -122,6 +126,18 @@ def load_sheet_config(path: Path | None = None) -> SheetConfig:
     if "sheet" not in data:
         raise ConfigError(f"{path} has no [sheet] section.")
     return parse_sheet_config(data["sheet"])
+
+
+def load_statements_folder(path: Path | None = None) -> Path | None:
+    """[statements] folder: where statement PDFs are saved (the web UI's default for folder import). Optional;
+    falls back to the spending log's csv_dir (often the same folder). Never raises: it only fills in a form."""
+    path = path or config_path()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    folder = (data.get("statements") or {}).get("folder") or (data.get("sheet") or {}).get("csv_dir")
+    return Path(folder).expanduser() if isinstance(folder, str) and folder.strip() else None
 
 
 def write_template(path: Path | None = None) -> Path:

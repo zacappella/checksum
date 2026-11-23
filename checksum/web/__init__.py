@@ -30,7 +30,8 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, redirect, render_template, request, session
 
-from ..config import ConfigError, load_sheet_config
+from ..bulk import import_folder
+from ..config import ConfigError, load_sheet_config, load_statements_folder
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
 from ..money import fmt_cents
@@ -59,7 +60,8 @@ class Upload:
 
 
 def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, source_factory=build_source,
-               config_loader=load_sheet_config, secret_key: bytes | None = None) -> Flask:
+               config_loader=load_sheet_config, secret_key: bytes | None = None,
+               folder_default=load_statements_folder) -> Flask:
     app = Flask(__name__)
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
@@ -182,6 +184,31 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
               if analysis.status in ("ok", "mixed") and p.report.ok}
         upload = Upload(analysis, filename, ok)
         return show_result(upload, stash(upload) if ok else None)
+
+    @app.route("/import-folder", methods=["GET", "POST"])
+    def import_folder_page():
+        f = request.form
+        folder = (f.get("folder") or "").strip()
+        if not folder:
+            default = folder_default()
+            folder = str(default) if default else ""
+        owner = f.get("owner", "me") if f.get("owner") in OWNERS else "me"
+        create = f.get("create") == "1" if request.method == "POST" else True
+        ctx = dict(folder=folder, owner=owner, create=create, owners=OWNERS, results=None, error=None, applied=False)
+        if request.method == "POST":
+            action = f.get("action", "preview")
+            try:
+                ctx["results"] = import_folder(store(), Path(folder), create_owner=owner if create else None,
+                                               dry_run=action != "import")
+                ctx["applied"] = action == "import"
+            except StoreError as e:
+                ctx["error"] = str(e)
+            if ctx["results"] is not None:
+                order = ("imported", "would import", "would replace", "already imported", "rejected", "no account",
+                         "unreadable")
+                ctx["counts"] = [(s, n) for s in order if (n := sum(r.status == s for r in ctx["results"]))]
+                ctx["pending"] = sum(r.status == "would import" for r in ctx["results"])
+        return render_template("import_folder.html", **ctx), (400 if ctx["error"] else 200)
 
     @app.get("/import/<pid>")
     def import_view(pid: str):
@@ -311,10 +338,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         try:
             cfg = config_loader()
             config_error, source_kind = None, cfg.source
+            source_where = str(cfg.csv_dir) if cfg.source == "csv" else None
         except ConfigError as e:
-            config_error, source_kind = str(e), None
+            config_error, source_kind, source_where = str(e), None, None
         return dict(tabs=st.sheet_tabs(), last=st.last_sync(), problems=st.sheet_problems(limit=40),
-                    config_error=config_error, source_kind=source_kind, **extra)
+                    config_error=config_error, source_kind=source_kind, source_where=source_where, **extra)
 
     @app.get("/sheet")
     def sheet():

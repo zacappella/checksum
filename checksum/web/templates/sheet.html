@@ -5,11 +5,14 @@
 <p>Your Google Sheets log, read-only. Each monthly tab is read, parsed, and checked for rows that can't be understood.</p>
 
 {% if config_error %}
-  <div class="banner warn" role="status"><strong>&#9888; Not configured.</strong> {{ config_error }}</div>
+  <div class="banner warn" role="status"><strong>&#9888; Not configured.</strong> {{ config_error }}
+    Settings live in <code>config.toml</code> in Checksum's private data folder; <code>python -m checksum sheet init</code>
+    creates a commented starter file.</div>
 {% else %}
   <form class="card" method="post" action="{{ url_for('sheet_sync') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <p>Source: <strong>{{ "Google Sheets" if source_kind == "google" else "CSV folder" }}</strong>.
+    <p>Source: <strong>{{ "Google Sheets" if source_kind == "google" else "CSV folder" }}</strong>{% if source_where %}
+       (<code>{{ source_where }}</code>){% endif %}.
        {% if source_kind == "google" %}Syncing contacts Google (read-only) and nothing else.{% endif %}</p>
     <label><input type="checkbox" name="force" value="1"> Re-parse every tab, even unchanged ones</label>
     <button type="submit">Sync now</button>

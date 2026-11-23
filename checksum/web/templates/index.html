@@ -12,6 +12,8 @@ plus every transaction equals the closing balance printed on the statement.</p>
   <p class="muted">The file is written to a private temporary folder while it is analyzed, then deleted. Nothing is stored.</p>
 </form>
 
+<p>Have a folder of statements? <a href="{{ url_for('import_folder_page') }}">Import the whole folder</a> instead.</p>
+
 <h2>Known statement formats</h2>
 {% if configs %}
 <table>

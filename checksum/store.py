@@ -362,6 +362,11 @@ class Store:
                              f"balance {nxt['opening_cents']/100:,.2f}.")
         return warns
 
+    def has_statement(self, account_id: int, stmt: ParsedStatement) -> bool:
+        return self.conn.execute(
+            "SELECT 1 FROM statements WHERE account_id=? AND period_start=? AND period_end=?",
+            (account_id, stmt.period_start.isoformat(), stmt.period_end.isoformat())).fetchone() is not None
+
     def statements(self, account_id: int) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM statements WHERE account_id=? ORDER BY period_start DESC",
                                  (account_id,)).fetchall()

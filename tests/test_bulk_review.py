@@ -11,6 +11,8 @@ from checksum.bulk import import_folder
 from checksum.cli import main as cli_main
 from checksum.store import Store, reset_database
 from tests.fixtures import card_lines, checking_lines, credit_union_pages, render, render_pages
+from checksum.web import create_app
+from tests.test_web import TOKEN
 from tests.test_web_store import Base as WebBase
 
 
@@ -50,6 +52,8 @@ class TestImportFolder(FolderBase):
 
         again = import_folder(self.store, self.pdfs)
         self.assertEqual(sorted(r.status for r in again), ["already imported"] * 6 + ["unreadable"])
+        preview = import_folder(self.store, self.pdfs, dry_run=True)  # the preview knows what's stored, too
+        self.assertEqual(sorted(r.status for r in preview), ["already imported"] * 6 + ["unreadable"])
 
     def test_without_create_it_matches_existing_accounts_strictly(self):
         self.store.create_account("Checking", "Example FCU", "bank", "me", "0004")
@@ -168,3 +172,59 @@ class TestReviewEmpty(WebBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestImportFolderPage(WebBase):
+    def setUp(self):
+        super().setUp()
+        self.pdfs = Path(self.tmp) / "statements"
+        self.pdfs.mkdir()
+        render_pages(credit_union_pages(), str(self.pdfs / "cu.pdf"))
+
+    def test_preview_then_import_then_nothing_new(self):
+        r = self.post("/import-folder", {"folder": str(self.pdfs), "create": "1", "owner": "joint", "action": "preview"})
+        html = r.get_data(as_text=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Preview: nothing has been written yet.", html)
+        self.assertIn("4 would import.", html)
+        self.assertIn("Import 4 statement(s)", html)
+        with Store(self.db) as st:
+            self.assertEqual(st.accounts(), [])
+
+        html = self.post("/import-folder", {"folder": str(self.pdfs), "create": "1", "owner": "joint",
+                                            "action": "import"}).get_data(as_text=True)
+        self.assertIn("4 imported.", html)
+        with Store(self.db) as st:
+            self.assertEqual({a.owner for a in st.accounts()}, {"joint"})
+            self.assertEqual(len(st.accounts()), 4)
+
+        html = self.post("/import-folder", {"folder": str(self.pdfs), "action": "preview"}).get_data(as_text=True)
+        self.assertIn("4 already imported.", html)
+        self.assertNotIn("Import 4 statement(s)", html)
+
+    def test_without_create_unmatched_statements_are_listed(self):
+        html = self.post("/import-folder", {"folder": str(self.pdfs), "action": "preview"}).get_data(as_text=True)
+        self.assertIn("4 no account.", html)
+        self.assertIn("use --create-accounts, or add one", html)
+
+    def test_bad_folder_and_default(self):
+        r = self.post("/import-folder", {"folder": str(self.pdfs / "nope"), "action": "preview"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("is not a folder", r.get_data(as_text=True))
+        self.assertEqual(self.post("/import-folder", {"folder": str(self.pdfs)}, csrf="bad").status_code, 403)
+        app = create_app(TOKEN, db_path=self.db, folder_default=lambda: self.pdfs)
+        c = app.test_client()
+        self.login(c)
+        html = c.get("/import-folder").get_data(as_text=True)
+        self.assertIn(f'value="{self.pdfs}"', html)
+        self.assertIn('href="/import-folder"', html)  # in the nav
+
+    def test_config_folder_falls_back_to_csv_dir(self):
+        from checksum.config import load_statements_folder
+        cfg = Path(self.tmp) / "c.toml"
+        cfg.write_text('[sheet]\nsource = "csv"\ncsv_dir = "~/sheet-csvs"\n')
+        self.assertEqual(load_statements_folder(cfg), Path("~/sheet-csvs").expanduser())
+        cfg.write_text('[statements]\nfolder = "/tmp/pdfs"\n[sheet]\ncsv_dir = "~/x"\n')
+        self.assertEqual(load_statements_folder(cfg), Path("/tmp/pdfs"))
+        cfg.write_text("not = [toml")
+        self.assertIsNone(load_statements_folder(cfg))
