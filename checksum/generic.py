@@ -35,6 +35,12 @@ class StatementConfig:
     amount_index: int = -1  # which money token on the line is the amount (-2 if a running balance follows)
     invert_printed: bool = False  # for sign=None sections: printed positive means money out (cards)
     use_second_date: bool = False  # two-date layouts: use the posting date
+    # Several documents/accounts in one PDF:
+    pages: re.Pattern | None = None  # only pages whose text matches belong to this config (None = all pages)
+    undated: re.Pattern | None = None  # undated lines that are transactions dated like the one above them
+    #                                    (e.g. a cashback clawback printed under a return)
+    segment: re.Pattern | None = None  # a line starting each account (named groups: name, optional key); each
+    #                                    account gets its own opening/closing/transactions, the period is shared
 
 
 def _parse_full_date(s: str) -> date:
@@ -44,6 +50,35 @@ def _parse_full_date(s: str) -> date:
         except ValueError:
             pass
     raise ParseError(f"unrecognized date format: {s!r}")
+
+
+def _parse_start_date(s: str, end: date) -> date:
+    """A period start may omit the year ("Jun 1 — Jun 30, 2026"): take it from the end date."""
+    try:
+        return _parse_full_date(s)
+    except ParseError:
+        pass
+    for fmt in ("%b %d", "%B %d", "%m/%d"):
+        try:
+            d = datetime.strptime(f"{s.strip()} {end.year}", f"{fmt} %Y").date()
+        except ValueError:
+            continue
+        return d if d <= end else d.replace(year=end.year - 1)
+    raise ParseError(f"unrecognized date format: {s!r}")
+
+
+def find_period(text: str, cfg: StatementConfig) -> tuple[date | None, date | None]:
+    """Named groups: end, plus start or days (statements that print only "closing date" and "days in cycle")."""
+    m = cfg.period.search(text)
+    if not m:
+        return None, None
+    g = m.groupdict()
+    end = _parse_full_date(g["end"])
+    if g.get("start"):
+        return _parse_start_date(g["start"], end), end
+    if g.get("days"):
+        return end - timedelta(days=int(g["days"]) - 1), end
+    return None, end
 
 
 def _resolve_date(token: str, start: date | None, end: date | None) -> date:
@@ -65,12 +100,12 @@ def _resolve_date(token: str, start: date | None, end: date | None) -> date:
     raise ParseError(f"date {token} cannot be placed in period {start}..{end}")
 
 
-def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: str = "") -> ParsedStatement:
+def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: str = "", *,
+                period: tuple[date | None, date | None] | None = None, label: str = "", key: str = "") -> ParsedStatement:
+    """One account's lines -> one statement. `period` overrides the config's period search (segments share one)."""
     text = "\n".join(t for _, _, t in lines)
 
-    m = cfg.period.search(text)
-    start = _parse_full_date(m.group("start")) if m else None
-    end = _parse_full_date(m.group("end")) if m else None
+    start, end = period if period is not None else find_period(text, cfg)
     mo, mc = cfg.opening.search(text), cfg.closing.search(text)
     opening = parse_money(mo.group("amt")) if mo else None
     closing = parse_money(mc.group("amt")) if mc else None
@@ -92,6 +127,14 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
             continue
 
         dm = _DATE_LINE.match(line)
+        if not dm and cfg.undated and txns and cfg.undated.match(line):
+            tokens = list(MONEY_RE.finditer(line))
+            if tokens:
+                printed = parse_money(tokens[-1].group())
+                cash = (-printed if cfg.invert_printed else printed) if sign is None else abs(printed) * sign
+                desc = re.sub(r"\s+", " ", line[: tokens[0].start()]).strip()
+                txns.append(ParsedTransaction(txns[-1].posted, cash, desc, page, line_no, sec_idx))
+                continue
         if dm:
             rest = dm.group("rest")
             tokens = list(MONEY_RE.finditer(rest))
@@ -119,4 +162,40 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
             # Continuation of the previous transaction's description (multi-line merchants).
             txns[-1] = replace(txns[-1], description=f"{txns[-1].description} {line.strip()}")
 
-    return ParsedStatement(cfg.institution, cfg.kind, start, end, opening, closing, txns, unparsed, sha)
+    return ParsedStatement(cfg.institution, cfg.kind, start, end, opening, closing, txns, unparsed, sha,
+                           account_label=label, account_key=key)
+
+
+def claim_pages(lines: list[tuple[int, int, str]], cfg: StatementConfig) -> list[tuple[int, int, str]]:
+    if cfg.pages is None:
+        return lines
+    by_page: dict[int, list[str]] = {}
+    for p, _, t in lines:
+        by_page.setdefault(p, []).append(t)
+    mine = {p for p, ts in by_page.items() if cfg.pages.search("\n".join(ts))}
+    return [ln for ln in lines if ln[0] in mine]
+
+
+def parse_document(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: str = "") -> list[ParsedStatement]:
+    """The pages this config claims -> one statement per account ([] if it claims no pages)."""
+    mine = claim_pages(lines, cfg)
+    if not mine:
+        return []
+    if cfg.segment is None:
+        return [parse_lines(mine, cfg, sha)]
+    period = find_period("\n".join(t for _, _, t in mine), cfg)
+    segments: list[tuple[re.Match, list]] = []
+    for ln in mine:
+        m = cfg.segment.match(ln[2])
+        if m:
+            segments.append((m, []))
+        elif segments:  # lines before the first account header are a shared preamble (period, totals)
+            segments[-1][1].append(ln)
+    if not segments:
+        raise ParseError(f"{cfg.institution}: no account headers found")
+    out = []
+    for m, body in segments:
+        g = m.groupdict()
+        out.append(parse_lines(body, cfg, sha, period=period, label=(g.get("name") or m.group(0)).strip(),
+                               key=(g.get("key") or "").strip()))
+    return out

@@ -8,6 +8,7 @@
   <form method="post" action="{{ url_for('import_confirm') }}" class="card">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="pending_id" value="{{ pending_id }}">
+    <input type="hidden" name="part" value="{{ part }}">
     <input type="hidden" name="account_id" value="{{ account_id }}">
     <input type="hidden" name="replace" value="1">
     <p>Replace the stored statement for this period with this one?</p>
@@ -17,12 +18,13 @@
 {% else %}
   <div class="banner ok" role="status"><strong>&#10003; Imported</strong> {{ result.new }} new transaction(s) into
     <a href="{{ url_for('account_detail', account_id=account.id) }}">{{ account.name }}</a>
-    ({{ stmt.period_start }} to {{ stmt.period_end }}).</div>
+    ({% if stmt.account_label %}{{ stmt.account_label }}, {% endif %}{{ stmt.period_start }} to {{ stmt.period_end }}).</div>
   {% if result.warnings %}
   <div class="banner warn" role="status"><strong>&#9888; Check these</strong>
     <ul>{% for w in result.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
   {% endif %}
   <p><a href="{{ url_for('statement_detail', statement_id=result.statement_id) }}">View the stored statement</a></p>
 {% endif %}
+{% if more %}<p><a href="{{ url_for('import_view', pid=pending_id) }}">&larr; Back to the other accounts in {{ filename }}</a></p>{% endif %}
 <p><a href="{{ url_for('index') }}">&larr; Check another statement</a></p>
 {% endblock %}

@@ -247,5 +247,49 @@ class TestAnalysisDirectly(Base):
         self.assertEqual(a.money_out, 8417 + 12000 + 50000)
 
 
+class TestReload(unittest.TestCase):
+    """run_server(reload=True): parent picks token + session key once; reloader children reuse them."""
+
+    def run_server(self, child: bool, **kw):
+        import contextlib
+        from flask import Flask
+        from checksum import web
+        apps = []
+        real_create = web.create_app
+        with mock.patch.object(Flask, "run") as run, \
+                mock.patch("werkzeug.serving.is_running_from_reloader", return_value=child), \
+                mock.patch.object(web, "create_app", side_effect=lambda *a, **k: apps.append(real_create(*a, **k)) or apps[-1]), \
+                mock.patch.object(web.webbrowser, "open"), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(web.run_server(open_browser=False, **kw), 0)
+        return run, apps[0], out.getvalue()
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("CHECKSUM_RELOAD_TOKEN", None)
+        os.environ.pop("CHECKSUM_RELOAD_SECRET", None)
+
+    def test_default_has_no_reloader_and_exports_nothing(self):
+        run, _, _ = self.run_server(child=False)
+        self.assertFalse(run.call_args.kwargs["use_reloader"])
+        self.assertNotIn("CHECKSUM_RELOAD_TOKEN", os.environ)
+
+    def test_parent_overrides_preset_env_and_child_reuses_it(self):
+        os.environ["CHECKSUM_RELOAD_TOKEN"] = "attacker-chosen"
+        run, parent_app, out = self.run_server(child=False, reload=True)
+        self.assertTrue(run.call_args.kwargs["use_reloader"])
+        self.assertTrue(any(f.endswith("base.html") for f in run.call_args.kwargs["extra_files"]))
+        token = os.environ["CHECKSUM_RELOAD_TOKEN"]
+        self.assertNotEqual(token, "attacker-chosen")
+        self.assertIn(token, out)
+
+        _, child_app, child_out = self.run_server(child=True, reload=True)
+        self.assertEqual(child_out, "")  # URL printed once, not on every reload
+        self.assertEqual(child_app.config["SECRET_KEY"], parent_app.config["SECRET_KEY"])
+        c = child_app.test_client()
+        self.assertEqual(c.get(f"/?token={token}").status_code, 302)  # the printed token still works
+
+
 if __name__ == "__main__":
     unittest.main()

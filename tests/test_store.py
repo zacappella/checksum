@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from checksum.models import AccountKind, ParsedStatement, ParsedTransaction, SheetEntry, SheetProblem
-from checksum.store import AlreadyImported, ImportRejected, Store, StoreError
+from checksum.store import MIGRATIONS, AlreadyImported, ImportRejected, Store, StoreError
 
 
 def stmt(start, end, opening, txns, kind=AccountKind.BANK, sha="aa"):
@@ -33,12 +33,29 @@ class Base(unittest.TestCase):
 
 
 class TestSchemaAndFiles(unittest.TestCase):
+    def test_v1_database_upgrades_and_keeps_its_rows(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "old.db"
+            c = sqlite3.connect(path)
+            c.executescript(MIGRATIONS[0] + "\nPRAGMA user_version = 1;")
+            c.execute("INSERT INTO sheet_tabs (tab, year, month, rows_read, entries, errors, warnings, content_hash, "
+                      "synced_at) VALUES ('Jan 2026', 2026, 1, 1, 1, 0, 0, 'h', 't')")
+            c.execute("INSERT INTO sheet_entries (tab,row_number,entry_date,amount_cents,vendor,raw,row_hash) "
+                      "VALUES ('Jan 2026', 2, '2026-01-05', -500, 'Cafe', '[]', 'x')")
+            c.commit()
+            c.close()
+            with Store(path) as s:
+                self.assertEqual(s.schema_version, len(MIGRATIONS))
+                rows = s.sheet_entries("Jan 2026")
+                self.assertEqual((rows[0]["vendor"], rows[0]["day_known"]), ("Cafe", 1))
+
     def test_migration_is_idempotent_and_newer_db_refused(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "sub" / "x.db"
             Store(path).close()
             s = Store(path)
-            self.assertEqual(s.schema_version, 1)
+            self.assertEqual(s.schema_version, len(MIGRATIONS))
             s.conn.execute("PRAGMA user_version = 99")
             s.conn.commit()
             s.close()

@@ -5,9 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..extract import extract_lines, sha256_file
-from ..generic import parse_lines
 from ..models import NoParserError, ParsedStatement, ParseError
-from ..registry import detect_config
+from ..registry import parse_all
 from ..suggest import Suggestion, suggest_config
 from ..validate import ValidationReport, validate
 
@@ -15,16 +14,49 @@ Line = tuple[int, int, str]
 
 
 @dataclass
+class Part:
+    """One account's statement within the PDF."""
+    statement: ParsedStatement
+    report: ValidationReport
+    money_in: int = 0
+    money_out: int = 0
+
+    @property
+    def title(self) -> str:
+        s = self.statement
+        return f"{s.institution}: {s.account_label}" if s.account_label else s.institution
+
+
+@dataclass
 class Analysis:
-    status: str  # "ok" | "rejected" | "no_parser" | "error"
+    status: str  # "ok" (every part ties out) | "mixed" (some do) | "rejected" (none) | "no_parser" | "error"
     message: str | None = None
-    statement: ParsedStatement | None = None
-    report: ValidationReport | None = None
+    parts: list[Part] = field(default_factory=list)
     suggestion: Suggestion | None = None
     lines: list[Line] = field(default_factory=list)
     marks: dict[tuple[int, int], str] = field(default_factory=dict)  # (page, line) -> txn|unparsed|orphan
-    money_in: int = 0
-    money_out: int = 0
+
+    # Single-statement conveniences (the first part).
+    @property
+    def statement(self) -> ParsedStatement | None:
+        return self.parts[0].statement if self.parts else None
+
+    @property
+    def report(self) -> ValidationReport | None:
+        return self.parts[0].report if self.parts else None
+
+    @property
+    def money_in(self) -> int:
+        return self.parts[0].money_in if self.parts else 0
+
+    @property
+    def money_out(self) -> int:
+        return self.parts[0].money_out if self.parts else 0
+
+
+def make_part(stmt: ParsedStatement, report: ValidationReport | None = None) -> Part:
+    mi, mo = totals(stmt)
+    return Part(stmt, report or validate(stmt), mi, mo)
 
 
 def _friendly(exc: Exception) -> str:
@@ -47,22 +79,18 @@ def analyze_pdf_file(path: Path) -> Analysis:
     if not lines:
         return Analysis("error", "No text could be extracted. This looks like a scanned image; OCR is not supported yet.")
     try:
-        cfg = detect_config(lines)
+        stmts = parse_all(lines, sha=sha256_file(path))
     except NoParserError:
         sug = suggest_config(lines)
-        a = Analysis("no_parser", "No institution config matches this statement yet.", lines=lines, suggestion=sug,
-                     statement=sug.statement, report=sug.report)
-        a.money_in, a.money_out = totals(sug.statement)
-        return a
+        return Analysis("no_parser", "No institution config matches this statement yet.", lines=lines, suggestion=sug,
+                        parts=[make_part(sug.statement, sug.report)])
     except ParseError as e:
         return Analysis("error", str(e), lines=lines)
-    try:
-        stmt = parse_lines(lines, cfg, sha256_file(path))
-    except ParseError as e:
-        return Analysis("error", str(e), lines=lines)
-    rep = validate(stmt)
-    marks = {(t.page, t.line_no): "txn" for t in stmt.transactions}
-    marks.update({(u.page, u.line_no): "unparsed" if u.kind == "date_led" else "orphan" for u in stmt.unparsed})
-    a = Analysis("ok" if rep.ok else "rejected", statement=stmt, report=rep, lines=lines, marks=marks)
-    a.money_in, a.money_out = totals(stmt)
-    return a
+    parts = [make_part(s) for s in stmts]
+    marks: dict[tuple[int, int], str] = {}
+    for s in stmts:
+        marks.update({(t.page, t.line_no): "txn" for t in s.transactions})
+        marks.update({(u.page, u.line_no): "unparsed" if u.kind == "date_led" else "orphan" for u in s.unparsed})
+    n_ok = sum(p.report.ok for p in parts)
+    status = "ok" if n_ok == len(parts) else "mixed" if n_ok else "rejected"
+    return Analysis(status, parts=parts, lines=lines, marks=marks)

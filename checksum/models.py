@@ -40,6 +40,10 @@ class ParsedStatement:
     transactions: list[ParsedTransaction]
     unparsed: list[Unparsed] = field(default_factory=list)
     source_sha256: str = ""
+    # Set when one PDF holds several accounts (e.g. a credit union's share statement): the account's printed
+    # name and its short printed id (sub-account number / last digits), used to suggest which stored account it is.
+    account_label: str = ""
+    account_key: str = ""
 
 
 class ParseError(Exception):
@@ -61,6 +65,7 @@ class SheetEntry:
     notes: str | None
     raw: tuple[str, ...]
     row_hash: str
+    day_known: bool = True  # False for rows like "Monthly" bills: dated the 1st of the tab's month, real day unknown
 
 
 @dataclass(frozen=True)

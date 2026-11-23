@@ -173,3 +173,49 @@ class TestParseTab(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCostAndPaymentLayout(unittest.TestCase):
+    """A budget tab with fixed "Monthly" bills on top, spending in Cost, money in under Payment (Cost shows "-"),
+    and summary rows at the bottom. Synthetic values."""
+    HEADER = ["Date", "Cost", "Merchant", "Category", "Payment", "Notes"]
+
+    def rows(self):
+        return [self.HEADER,
+                ["Monthly", "100.00", "Example Loan Co", "Loan", "", ""],
+                ["Monthly", "15.99", "Streaming Co", "Subscription", "", ""],
+                ["3", "42.10", "Grocer", "Groceries", "", ""],
+                ["7", "-", "Employer", "Salary", "2,000.00", ""],
+                ["9", "-", "Shop", "Refund", "25.5", "returned shoes"],
+                ["", "", "", "", "", ""],
+                ["Total Spent:", "158.09", "", "", "", ""],
+                ["Total Earned:", "2025.50", "", "", "", ""],
+                ["Delta", "1867.41", "", "A free-text comment about the month", "", ""]]
+
+    def test_every_row_is_read(self):
+        t = sp.parse_tab(self.rows(), 2026, 10)
+        self.assertEqual(t.problems, [])
+        self.assertEqual([(e.entry_date.day, e.amount_cents, e.day_known) for e in t.entries],
+                         [(1, -10000, False), (1, -1599, False), (3, -4210, True), (7, 200000, True), (9, 2550, True)])
+        self.assertEqual(t.ignored_rows, 3)  # the three summary rows
+
+    def test_income_is_money_in_whatever_the_spending_sign(self):
+        t = sp.parse_tab(self.rows(), 2026, 10, spending_sign="negative")
+        self.assertEqual([e.amount_cents for e in t.entries if e.vendor == "Employer"], [200000])
+
+    def test_both_amounts_on_one_row_is_an_error(self):
+        rows = [self.HEADER, ["7", "10.00", "Employer", "Salary", "2,000.00", ""]]
+        t = sp.parse_tab(rows, 2026, 10)
+        self.assertEqual(t.entries, [])
+        self.assertIn("both a 'Cost' and a 'Payment' amount", t.problems[0].message)
+
+    def test_payment_method_column_is_not_income(self):
+        rows = [["Date", "Amount", "Vendor", "Payment"], ["3", "12.00", "Cafe", "Visa"]]
+        t = sp.parse_tab(rows, 2026, 10)
+        self.assertEqual([e.amount_cents for e in t.entries], [-1200])
+
+    def test_google_csv_download_names(self):
+        self.assertEqual(sp.parse_tab_name("October - Budget", 2026), (2026, 10))
+        self.assertEqual(sp.parse_tab_name("Household 2026 - Sep 2026"), (2026, 9))
+        self.assertIsNone(sp.parse_tab_name("October - Budget"))  # no year anywhere and no default
+        self.assertIsNone(sp.parse_tab_name("Budget - Notes", 2026))

@@ -42,6 +42,7 @@ income_categories = ["Income", "Paycheck"]
 # vendor = "Vendor"
 # category = "Category"
 # notes = "Notes"
+# income = "Payment"   # a second amount column for money coming in, if your sheet has one
 '''
 
 SHEET_ID_RE = re.compile(r"[A-Za-z0-9_-]{20,}")

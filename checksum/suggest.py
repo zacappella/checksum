@@ -105,7 +105,9 @@ def _find_balance(lines: list[Line], words: tuple[str, ...]) -> str | None:
     for _, _, t in lines:
         label = _label_before_money(t)
         if label and any(label.lower().startswith(w) for w in words):
-            return _esc(label) + r"\s*(?P<amt>\S+)"
+            # Same line, money only: the label can recur elsewhere (e.g. "Ending Balance 1234******" in an
+            # account summary), and re.search over the whole text would otherwise capture that instead.
+            return _esc(label) + r"[^\S\n]*(?P<amt>" + MONEY_RE.pattern + ")"
     return None
 
 

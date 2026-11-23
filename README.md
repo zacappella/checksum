@@ -25,6 +25,18 @@ parsed result waits in server memory for 15 minutes so Import doesn't need a sec
 The only outbound network traffic is the Google Sheets sync *you* trigger (read-only); everything else stays local.
 Security: binds to `127.0.0.1` only; open the URL it prints (it contains a per-run access token, then a
 SameSite=Strict session cookie); Host-header allow-list, Origin check and CSRF token on POSTs; strict CSP; no-store caching.
+While working on the code, `serve --reload` restarts the server whenever a Python file, template or stylesheet
+changes. The token and session survive reloads (until Ctrl+C), so the open tab keeps working; statements waiting
+for Import do not.
+
+## PDFs holding several statements
+Some banks put several accounts in one PDF (a credit union's card statement followed by a share statement with
+checking, savings, and so on). A config can claim only some pages (`pages`) and split them into accounts at a
+header line (`segment`); a module can define `CONFIGS = [...]` for the separate documents. Each account is checked
+and imported on its own: the web UI gives each its own Import button (preselecting the account whose last-4 equals
+the printed sub-account id), and the CLI takes `--account KEY=ACCOUNT` per account
+(`import july.pdf --account 0004=Checking`). If a page that lists transactions is read by no config, the PDF is
+rejected rather than silently dropping accounts. See `checksum/institutions/example_credit_union.py`.
 
 ## New institutions: `suggest`
 `suggest` drafts an institution config from a statement and uses the statement's own arithmetic as an oracle: it

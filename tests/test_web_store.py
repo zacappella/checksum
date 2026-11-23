@@ -7,7 +7,7 @@ from unittest import mock
 
 from checksum.config import ConfigError, SheetConfig
 from checksum.web import PENDING_MAX, create_app
-from tests.fixtures import card_lines, checking_lines
+from tests.fixtures import card_lines, checking_lines, credit_union_pages, render_pages
 from tests.test_web import TOKEN, Base as WebBase
 
 
@@ -32,6 +32,59 @@ class Base(WebBase):
         html = self.upload(self.pdf(lines), csrf=self.csrf).get_data(as_text=True)
         m = re.search(r'name="pending_id" value="([^"]+)"', html)
         return html, (m.group(1) if m else None)
+
+
+class TestMultiAccountImport(Base):
+    def upload_cu(self, **kw):
+        path = os.path.join(self.tmp, "cu.pdf")
+        render_pages(credit_union_pages(**kw), path)
+        with open(path, "rb") as f:
+            html = self.upload(f.read(), filename="cu.pdf", csrf=self.csrf).get_data(as_text=True)
+        pids = set(re.findall(r'name="pending_id" value="([^"]+)"', html))
+        self.assertLessEqual(len(pids), 1)  # one pending entry per upload, not per account
+        return html, (pids.pop() if pids else None)
+
+    def import_part(self, pid, part, account_id, **extra):
+        return self.post("/import/confirm", {"pending_id": pid, "part": str(part), "account_id": str(account_id), **extra})
+
+    def test_each_account_gets_its_own_import_and_the_page_comes_back(self):
+        self.add_account("Checking", last4="0004")  # id 1
+        self.add_account("Savings")                  # id 2
+        html, pid = self.upload_cu()
+        self.assertIn("This PDF holds 4 account statements;", html)
+        self.assertIn("4 of them tie out.", html)
+        self.assertEqual(len(re.findall(r'name="part" value="\d"', html)), 3)  # the 3 share accounts (no card account yet)
+        self.assertIn("No credit-card accounts exist yet", html)
+        self.assertIn(f"/import/{pid}\">come back to this page", html)
+        # The checking statement defaults to the account whose last4 is its printed id.
+        self.assertRegex(html, r'id="account_id_2"[^>]*><option value="1" selected>')
+
+        r = self.import_part(pid, 2, 1)
+        body = r.get_data(as_text=True)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Imported</strong> 3 new transaction(s)", body)
+        self.assertIn(f"/import/{pid}", body)  # back to the other accounts
+        self.assertEqual(self.import_part(pid, 2, 1).status_code, 400)  # that part is done
+
+        view = self.client.get(f"/import/{pid}").get_data(as_text=True)
+        self.assertEqual(len(re.findall(r'name="part" value="\d"', view)), 2)
+        self.assertIn('Imported</strong> 3 new transaction(s) into\n      <a href="/accounts/1">Checking</a>', view)
+
+        self.assertEqual(self.import_part(pid, 1, 2).status_code, 200)
+        r = self.import_part(pid, 3, 2)  # same account, same period: offered as a replace, not doubled
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('name="part" value="3"', r.get_data(as_text=True))
+        self.add_account("Savings 2")  # id 3
+        self.assertEqual(self.import_part(pid, 3, 3).status_code, 200)
+        self.assertEqual(self.client.get(f"/import/{pid}").status_code, 200)  # kept: the card is still importable
+
+    def test_only_balanced_accounts_are_importable(self):
+        self.add_account("Checking")
+        html, pid = self.upload_cu(checking_closing="2,809.76")
+        self.assertIn("3 of them tie out.", html)
+        self.assertIn("Rejected: do not import this account.", html)
+        self.assertNotIn('name="part" value="2"', html)
+        self.assertEqual(self.import_part(pid, 2, 1).status_code, 400)
 
 
 class TestAccounts(Base):

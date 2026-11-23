@@ -14,19 +14,66 @@
 </table>
 {% endmacro %}
 
-{% macro summary(a) %}
-{% set s = a.statement %}
+{% macro summary(p) %}
+{% set s = p.statement %}
 <dl class="summary">
   <dt>Institution</dt><dd>{{ s.institution }} ({{ "credit card" if s.kind.value == "card" else "bank account" }})</dd>
+  {% if s.account_label %}<dt>Account</dt><dd>{{ s.account_label }}{% if s.account_key %} (ID {{ s.account_key }}){% endif %}</dd>{% endif %}
   <dt>Period</dt><dd>{{ s.period_start or "not found" }} to {{ s.period_end or "not found" }}</dd>
   <dt>Opening balance</dt><dd>{{ s.opening_cents | money if s.opening_cents is not none else "not found" }}</dd>
   <dt>Closing (printed)</dt><dd>{{ s.closing_cents | money if s.closing_cents is not none else "not found" }}</dd>
-  <dt>Closing (computed)</dt><dd>{{ a.report.computed_closing_cents | money if a.report.computed_closing_cents is not none else "n/a" }}</dd>
-  <dt>Difference</dt><dd>{{ a.report.difference_cents | money if a.report.difference_cents is not none else "n/a" }}</dd>
-  <dt>Money in</dt><dd class="in">{{ a.money_in | money }}</dd>
-  <dt>Money out</dt><dd class="out">{{ a.money_out | money }}</dd>
+  <dt>Closing (computed)</dt><dd>{{ p.report.computed_closing_cents | money if p.report.computed_closing_cents is not none else "n/a" }}</dd>
+  <dt>Difference</dt><dd>{{ p.report.difference_cents | money if p.report.difference_cents is not none else "n/a" }}</dd>
+  <dt>Money in</dt><dd class="in">{{ p.money_in | money }}</dd>
+  <dt>Money out</dt><dd class="out">{{ p.money_out | money }}</dd>
   <dt>Transactions</dt><dd>{{ s.transactions | length }}</dd>
 </dl>
+{% endmacro %}
+
+{% macro part_view(p, i, multi) %}
+{% set s = p.statement %}
+{% if p.report.ok %}
+  {% if i in done %}
+    {% set acct, res = done[i] %}
+    <div class="banner ok" role="status"><strong>&#10003; Imported</strong> {{ res.new }} new transaction(s) into
+      <a href="{{ url_for('account_detail', account_id=acct.id) }}">{{ acct.name }}</a>.</div>
+  {% else %}
+    <div class="banner ok" role="status"><strong>&#10003; Balances tie out.</strong>
+      Opening balance plus the parsed transactions equals the printed closing balance exactly.</div>
+    {% if pending_id and i in importable %}
+      {% set accts = accounts_by_kind[s.kind.value] %}
+      {% if accts %}
+      <form class="card" method="post" action="{{ url_for('import_confirm') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="pending_id" value="{{ pending_id }}">
+        <input type="hidden" name="part" value="{{ i }}">
+        <label for="account_id_{{ i }}">Store {{ "this account's statement" if multi else "this statement" }} in</label>
+        <select id="account_id_{{ i }}" name="account_id">{% for acct in accts %}<option value="{{ acct.id }}"{{ " selected" if defaults[i] == acct.id }}>{{ acct.name }} ({{ acct.owner }}){% if acct.last4 %} &middot; {{ acct.last4 }}{% endif %}</option>{% endfor %}</select>
+        <button type="submit">Import</button>
+        {% if not multi %}<p class="muted">Kept in memory for 15 minutes so you can import without uploading again; nothing is written until you click Import.</p>{% endif %}
+      </form>
+      {% else %}
+      <p class="banner warn" role="status">No {{ "credit-card" if s.kind.value == "card" else "bank" }} accounts exist yet.
+         <a href="{{ url_for('accounts') }}">Add one</a>, then {% if pending_id %}<a href="{{ url_for('import_view', pid=pending_id) }}">come back to this page</a>
+         (kept for 15 minutes){% else %}upload this statement again{% endif %}.</p>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% else %}
+  <div class="banner bad" role="alert"><strong>&#10007; Rejected: do not import {{ "this account" if multi else "this statement" }}.</strong></div>
+  <ul>{% for pr in p.report.problems %}<li>{{ pr }}</li>{% endfor %}</ul>
+{% endif %}
+{% if p.report.warnings %}
+  <div class="banner warn" role="status"><strong>&#9888; Warnings</strong>
+    <ul>{% for w in p.report.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
+{% endif %}
+{{ summary(p) }}
+{% if multi %}
+<details><summary>Transactions ({{ s.transactions | length }})</summary>{{ txn_table(s) }}</details>
+{% else %}
+<h2>Transactions</h2>
+{{ txn_table(s) }}
+{% endif %}
 {% endmacro %}
 
 {% block main %}
@@ -53,42 +100,26 @@
      Or copy the text below into that file yourself.</p>
   <textarea class="code" readonly rows="22" aria-label="Draft institution config">{{ sug.module_text }}</textarea>
   <h3>What this draft would parse</h3>
-  {{ summary(a) }}
+  {{ summary(a.parts[0]) }}
   {{ txn_table(a.statement) }}
 
 {% else %}
-  {% if a.status == "ok" %}
-    <div class="banner ok" role="status"><strong>&#10003; Balances tie out.</strong>
-      Opening balance plus the parsed transactions equals the printed closing balance exactly.</div>
-    <p class="muted">This proves the amounts add up. It cannot prove that every transaction is categorized or signed
-       as you would expect, so skim the list below.</p>
-    {% if pending_id %}
-    <h2>Import</h2>
-    {% if accounts %}
-    <form class="card" method="post" action="{{ url_for('import_confirm') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="pending_id" value="{{ pending_id }}">
-      <label for="account_id">Store this statement in</label>
-      <select id="account_id" name="account_id">{% for acct in accounts %}<option value="{{ acct.id }}">{{ acct.name }} ({{ acct.owner }})</option>{% endfor %}</select>
-      <button type="submit">Import</button>
-      <p class="muted">Kept in memory for 15 minutes so you can import without uploading again; nothing is written until you click Import.</p>
-    </form>
-    {% else %}
-    <p class="banner warn" role="status">No {{ "credit-card" if a.statement.kind.value == "card" else "bank" }} accounts exist yet.
-       <a href="{{ url_for('accounts') }}">Add one</a>, then upload this statement again.</p>
-    {% endif %}
-    {% endif %}
-  {% else %}
-    <div class="banner bad" role="alert"><strong>&#10007; Rejected: do not import this statement.</strong></div>
-    <ul>{% for p in a.report.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  {% set multi = a.parts | length > 1 %}
+  {% if multi %}
+    {% set n_ok = a.parts | selectattr("report.ok") | list | length %}
+    <div class="banner {{ 'ok' if a.status == 'ok' else 'warn' if a.status == 'mixed' else 'bad' }}" role="status">
+      <strong>This PDF holds {{ a.parts | length }} account statements;
+      {{ n_ok }} of them tie out.</strong> Each one is checked and imported separately.</div>
+    <nav class="toc"><ul>{% for p in a.parts %}<li><a href="#part-{{ loop.index0 }}">{{ p.title }}</a>
+      {{ "&#10003;"|safe if loop.index0 in done else "" if p.report.ok else "&#10007;"|safe }}</li>{% endfor %}</ul></nav>
   {% endif %}
-  {% if a.report.warnings %}
-    <div class="banner warn" role="status"><strong>&#9888; Warnings</strong>
-      <ul>{% for w in a.report.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
-  {% endif %}
-  {{ summary(a) }}
-  <h2>Transactions</h2>
-  {{ txn_table(a.statement) }}
+  <p class="muted">A tie-out proves the amounts add up. It cannot prove that every transaction is categorized or signed
+     as you would expect, so skim the transactions.</p>
+  {% for p in a.parts %}
+    {% if multi %}<section class="part" id="part-{{ loop.index0 }}"><h2>{{ p.title }}</h2>{% endif %}
+    {{ part_view(p, loop.index0, multi) }}
+    {% if multi %}</section>{% endif %}
+  {% endfor %}
 {% endif %}
 
 {% if a.lines %}

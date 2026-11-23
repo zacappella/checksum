@@ -93,6 +93,14 @@ class TestSuggestHonesty(Base):
         self.assertFalse(s.verified)
         self.assertTrue(any("No interpretation" in n for n in s.notes))
 
+    def test_balance_label_followed_by_masked_account_number_is_skipped(self):
+        text = checking_lines()
+        text.insert(2, "Ending Balance 1234******")  # e.g. an account summary that reuses the label
+        lines = [(1, i, t) for i, t in enumerate(text, 1)]
+        s = sg.suggest_config(lines)
+        self.assertEqual(s.statement.closing_cents, 279625)
+        self.assertTrue(s.verified, s.notes)
+
     def test_garbage_text_does_not_crash(self):
         lines, _ = self.lines_for(["hello world", "this is not a statement"])
         s = sg.suggest_config(lines)

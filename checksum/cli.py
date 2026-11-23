@@ -10,8 +10,8 @@ from .extract import extract_lines
 from .models import NoParserError, ParseError
 from .money import fmt_cents
 from .paths import config_path, db_path
-from .registry import parse_pdf
-from .store import AlreadyImported, ImportRejected, Store, StoreError
+from .registry import parse_pdf_all
+from .store import AlreadyImported, ImportRejected, Store, StoreError, suggest_account
 from .validate import validate
 
 
@@ -21,23 +21,38 @@ def cmd_parse(a) -> int:
             print(f"p{p}:{n:03d}  {t}")
         return 0
     try:
-        stmt = parse_pdf(a.pdf)
+        stmts = parse_pdf_all(a.pdf)
     except NoParserError as e:
         print(f"ERROR: {e}\nTry: python -m checksum suggest {a.pdf}", file=sys.stderr)
         return 2
-    rep = validate(stmt)
-    print(f"{stmt.institution}: {stmt.period_start} .. {stmt.period_end}")
-    print(f"opening {fmt_cents(stmt.opening_cents)}  closing {fmt_cents(stmt.closing_cents)}  "
-          f"computed {fmt_cents(rep.computed_closing_cents)}  txns {len(stmt.transactions)}")
-    if a.show:
-        for t in stmt.transactions:
-            print(f"  {t.posted}  {fmt_cents(t.amount_cents):>12}  {t.description}")
-    for w in rep.warnings:
-        print(f"WARN: {w}")
-    for p in rep.problems:
-        print(f"FAIL: {p}")
-    print("OK: balances tie out" if rep.ok else "REJECTED: do not import this statement")
-    return 0 if rep.ok else 1
+    except ParseError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    all_ok = True
+    for stmt in stmts:
+        rep = validate(stmt)
+        all_ok &= rep.ok
+        if len(stmts) > 1:
+            print(f"\n== {_part_name(stmt)}")
+        print(f"{stmt.institution}: {stmt.period_start} .. {stmt.period_end}")
+        print(f"opening {fmt_cents(stmt.opening_cents)}  closing {fmt_cents(stmt.closing_cents)}  "
+              f"computed {fmt_cents(rep.computed_closing_cents)}  txns {len(stmt.transactions)}")
+        if a.show:
+            for t in stmt.transactions:
+                print(f"  {t.posted}  {fmt_cents(t.amount_cents):>12}  {t.description}")
+        for w in rep.warnings:
+            print(f"WARN: {w}")
+        for p in rep.problems:
+            print(f"FAIL: {p}")
+        print("OK: balances tie out" if rep.ok else "REJECTED: do not import this statement")
+    if len(stmts) > 1:
+        print(f"\n{sum(validate(s).ok for s in stmts)} of {len(stmts)} account statements tie out.")
+    return 0 if all_ok else 1
+
+
+def _part_name(stmt) -> str:
+    label = f"{stmt.account_label} (ID {stmt.account_key})" if stmt.account_key else stmt.account_label
+    return f"{stmt.institution}: {label}" if label else stmt.institution
 
 
 def cmd_suggest(a) -> int:
@@ -66,7 +81,7 @@ def cmd_suggest(a) -> int:
 def cmd_serve(a) -> int:
     from .web import run_server
 
-    return run_server(port=a.port, open_browser=not a.no_browser)
+    return run_server(port=a.port, open_browser=not a.no_browser, reload=a.reload)
 
 
 def _store() -> Store:
@@ -96,32 +111,78 @@ def cmd_accounts_list(a) -> int:
     return 0
 
 
+def _resolve_targets(st: Store, stmts, specs: list[str]) -> tuple[dict[int, object], list[str]]:
+    """--account values -> {statement index: Account}. A PDF with one statement takes a bare account name/id;
+    with several, each value is KEY=ACCOUNT (KEY: the printed account id or name). Statements not named are matched
+    to an account whose last4 is their printed id, or skipped."""
+    targets, errors = {}, []
+    for spec in specs:
+        key, sep, name = spec.rpartition("=")
+        if not sep and len(stmts) == 1:
+            idx = [0]
+        else:
+            idx = [i for i, s in enumerate(stmts) if sep and key.strip().lower() in
+                   {s.account_key.lower(), s.account_label.lower(), s.institution.lower(), _part_name(s).lower()} - {""}]
+            if len(idx) != 1:
+                errors.append(f"--account {spec!r}: " + ("use KEY=ACCOUNT; this PDF holds several statements"
+                              if not sep else f"{key!r} matches {len(idx)} of the statements in this PDF"))
+                continue
+        acct = st.find_account(name)
+        if acct is None:
+            errors.append(f"no account {name!r}. See: python -m checksum accounts list")
+        else:
+            targets[idx[0]] = acct
+    if len(stmts) > 1:  # unnamed sub-accounts: match on last4 == printed id
+        accounts = st.accounts()
+        for i, s in enumerate(stmts):
+            aid = suggest_account(accounts, s) if i not in targets and s.account_key else None
+            if aid is not None:
+                targets[i] = st.account(aid)
+    return targets, errors
+
+
 def cmd_import(a) -> int:
     try:
-        stmt = parse_pdf(a.pdf)
+        stmts = parse_pdf_all(a.pdf)
     except NoParserError as e:
         print(f"ERROR: {e}\nTry: python -m checksum suggest {a.pdf} --install", file=sys.stderr)
         return 2
     except ParseError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
+    failed = False
     with _store() as st:
-        acct = st.find_account(a.account)
-        if acct is None:
-            print(f"ERROR: no account {a.account!r}. See: python -m checksum accounts list", file=sys.stderr)
+        targets, errors = _resolve_targets(st, stmts, a.account or [])
+        for e in errors:
+            print(f"ERROR: {e}", file=sys.stderr)
+        if errors:
             return 2
-        try:
-            r = st.import_statement(acct.id, stmt, replace=a.replace)
-        except AlreadyImported as e:
-            print(f"ERROR: {e} Use --replace to import it again.", file=sys.stderr)
-            return 1
-        except (ImportRejected, StoreError) as e:
-            print(f"REJECTED: {e}", file=sys.stderr)
-            return 1
-    print(f"Imported {r.new} new transaction(s) into {acct.name!r} ({stmt.period_start} to {stmt.period_end}).")
-    for w in r.warnings:
-        print(f"WARN: {w}")
-    return 0
+        if not targets:
+            names = "\n".join(f"  {s.account_key or '-':>6}  {_part_name(s)}" for s in stmts)
+            print("ERROR: no account given. Use --account ACCOUNT" + (
+                  f", or --account KEY=ACCOUNT per statement:\n{names}" if len(stmts) > 1 else ""), file=sys.stderr)
+            return 2
+        for i, stmt in enumerate(stmts):
+            acct = targets.get(i)
+            name = _part_name(stmt)
+            if acct is None:
+                print(f"SKIPPED: {name} (no account given)")
+                continue
+            try:
+                r = st.import_statement(acct.id, stmt, replace=a.replace)
+            except AlreadyImported as e:
+                print(f"ERROR: {name}: {e} Use --replace to import it again.", file=sys.stderr)
+                failed = True
+                continue
+            except (ImportRejected, StoreError) as e:
+                print(f"REJECTED: {name}: {e}", file=sys.stderr)
+                failed = True
+                continue
+            print(f"Imported {r.new} new transaction(s) from {name} into {acct.name!r} "
+                  f"({stmt.period_start} to {stmt.period_end}).")
+            for w in r.warnings:
+                print(f"WARN: {w}")
+    return 1 if failed else 0
 
 
 def cmd_sheet_init(a) -> int:
@@ -211,6 +272,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("serve", help="run the local web UI (127.0.0.1 only)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="don't open a browser; just print the URL")
+    p.add_argument("--reload", action="store_true",
+                   help="restart automatically when code, templates or styles change (for development)")
     p.set_defaults(fn=cmd_serve)
 
     p = sub.add_parser("accounts", help="manage bank/card accounts (who owns what)")
@@ -227,7 +290,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("import", help="parse a statement PDF and store it (only if its balances tie out)")
     p.add_argument("pdf")
-    p.add_argument("--account", required=True, help="account name or id")
+    p.add_argument("--account", action="append", metavar="[KEY=]ACCOUNT",
+                   help="account name or id; for a PDF holding several statements, KEY=ACCOUNT per statement (KEY is "
+                        "the printed account id or name, e.g. 0004=Checking). Repeatable. Sub-accounts not named are "
+                        "matched to an account whose last4 is their id, or skipped")
     p.add_argument("--replace", action="store_true", help="re-import a period that is already stored")
     p.set_defaults(fn=cmd_import)
 

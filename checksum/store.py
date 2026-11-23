@@ -97,6 +97,9 @@ CREATE TABLE sheet_syncs (
   ok INTEGER NOT NULL,
   summary TEXT NOT NULL
 );
+""", """
+-- 0 for rows like "Monthly" bills: entry_date is the 1st of the tab's month, the real day is unknown.
+ALTER TABLE sheet_entries ADD COLUMN day_known INTEGER NOT NULL DEFAULT 1;
 """]
 
 
@@ -131,6 +134,16 @@ class ImportResult:
     new: int
     duplicates: int
     warnings: list[str] = field(default_factory=list)
+
+
+def suggest_account(accounts, stmt: ParsedStatement):
+    """The stored account this statement most likely belongs to: same kind and, for a PDF holding several accounts,
+    last4 equal to the printed sub-account id. None when it isn't clear."""
+    same_kind = [a for a in accounts if a.kind == stmt.kind.value]
+    if stmt.account_key:
+        hits = [a for a in same_kind if a.last4 and a.last4 == stmt.account_key[-4:]]
+        return hits[0].id if len(hits) == 1 else None
+    return same_kind[0].id if len(same_kind) == 1 else None
 
 
 def _now() -> str:
@@ -329,10 +342,10 @@ class Store:
                 "VALUES (?,?,?,?,?,?,?,?,?)",
                 (tab, year, month, rows_read, len(entries), errors, len(problems) - errors, content_hash, _now()))
             self.conn.executemany(
-                "INSERT INTO sheet_entries (tab,row_number,entry_date,amount_cents,vendor,category,notes,raw,row_hash) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO sheet_entries (tab,row_number,entry_date,amount_cents,vendor,category,notes,raw,row_hash,"
+                "day_known) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 [(tab, e.row_number, e.entry_date.isoformat(), e.amount_cents, e.vendor, e.category, e.notes,
-                  json.dumps(e.raw), e.row_hash) for e in entries])
+                  json.dumps(e.raw), e.row_hash, int(e.day_known)) for e in entries])
             self.conn.executemany(
                 "INSERT INTO sheet_problems (tab,row_number,severity,message,raw) VALUES (?,?,?,?,?)",
                 [(tab, p.row_number, p.severity, p.message, json.dumps(p.raw)) for p in problems])

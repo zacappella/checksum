@@ -15,7 +15,7 @@
 <table class="txns">
   <thead><tr><th>Row</th><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Amount</th></tr></thead>
   <tbody>
-  {% for e in entries %}<tr><td class="muted">{{ e.row_number }}</td><td>{{ e.entry_date }}</td><td>{{ e.vendor }}</td><td>{{ e.category or "" }}</td>
+  {% for e in entries %}<tr><td class="muted">{{ e.row_number }}</td><td>{% if e.day_known %}{{ e.entry_date }}{% else %}{{ e.entry_date[:7] }} <span class="muted">(monthly)</span>{% endif %}</td><td>{{ e.vendor }}</td><td>{{ e.category or "" }}</td>
     <td class="num {{ 'in' if e.amount_cents > 0 else 'out' }}">{{ e.amount_cents | flow }}</td></tr>
   {% else %}<tr><td colspan="5" class="muted">No entries.</td></tr>{% endfor %}
   </tbody>

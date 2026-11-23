@@ -33,3 +33,7 @@ details { margin:1.2rem 0; } summary { cursor:pointer; font-weight:600; } code {
 .top nav { display:flex; gap:1rem; } .top nav a { text-decoration:none; }
 select, input[type=text], input:not([type]), input[type=file] { font:inherit; padding:.35rem .5rem; max-width:24rem; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:6px; }
 button.danger { background:var(--bad); }
+/* One PDF holding several account statements */
+.toc ul { margin:.5rem 0 1rem; padding-left:1.2rem; columns:2 18rem; }
+.part { border-top:2px solid var(--line); margin-top:2rem; padding-top:.5rem; scroll-margin-top:1rem; }
+.part > h2 { margin-top:.5rem; }

@@ -21,6 +21,59 @@ def render(lines: list[str], path: str, footer_prefix: str = "") -> None:
     c.save()
 
 
+def render_pages(pages: list[list[str]], path: str) -> None:
+    """One list of lines per page, exactly as given (no added headers or footers)."""
+    c = canvas.Canvas(path, pagesize=letter)
+    for chunk in pages:
+        y = 750
+        for line in chunk:
+            c.drawString(50, y, line)
+            y -= 16
+        c.showPage()
+    c.save()
+
+
+def credit_union_pages(checking_closing="2,809.75", share_pages_marker="Page Number: Regular"):
+    """Example FCU (checksum/institutions/example_credit_union.py): card pages, a notices page, share pages."""
+    return [
+        ["EXAMPLE FCU VISA Page 1",
+         "Statement Closing Date 03/31/26",
+         "Days in Billing Cycle 31",
+         "Previous Balance $120.00",
+         "New Balance $150.50"],
+        ["EXAMPLE FCU VISA Page 2",
+         "Posting Trans",
+         "Date Date Reference Description Amount",
+         "03/05 03/04 REF1001 HARDWARE STORE 40.50",
+         "03/20 03/20 REF1002 PAYMENT THANK YOU -10.00",
+         "INTEREST CHARGE CALCULATION",
+         "Purchase $ 0.00 9.90 % $ 0.00"],
+        ["Important notices from EXAMPLE FCU", "Your billing rights: keep this notice for future use."],
+        [f"~~~PAGE1~~~ {share_pages_marker} 1 of 2",
+         "Statement Period: 03/01/26 to 03/31/26",
+         "Total Shares: $5,000.00",
+         "SHARES",
+         "REGULAR SHARE ID 0001",
+         "03/01 Beginning Balance 25.00",
+         "03/31 Dividend Deposit 0.01 25.01",
+         "Annual Percentage Yield Earned: 0.050% from 03/01/26 through 03/31/26",
+         "03/31 Ending Balance 25.01",
+         "CHECKING ID 0004",
+         "03/01 Beginning Balance 1,000.00",
+         "03/02 ACH Deposit EXAMPLE PAYROLL 2,000.00 3,000.00",
+         "TYPE: PAYROLL",
+         "03/05 Debit GROCERY STORE -150.25 2,849.75"],
+        [f"{share_pages_marker} 2 of 2",
+         "Member Number: 1234******",
+         "03/09 Debit FUEL STATION -40.00 2,809.75",
+         f"03/31 Ending Balance {checking_closing}",
+         "SAVINGS ID 0007",
+         "03/01 Beginning Balance 3,000.00",
+         "03/31 Dividend Deposit 1.25 3,001.25",
+         "03/31 Ending Balance 3,001.25"],
+    ]
+
+
 def checking_lines(closing="$2,796.25", drop=None, bad_line=None, extra_coffees=0):
     out = [
         "ACME CREDIT UNION",

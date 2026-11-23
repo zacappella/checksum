@@ -26,11 +26,17 @@ ALIASES = {
     "vendor": ("vendor", "merchant", "payee", "store", "description", "where", "place"),
     "category": ("category", "cat", "type", "categories"),
     "notes": ("notes", "note", "memo", "comment", "comments"),
+    # Optional second amount column for money coming in (sheets with separate "Cost" and "Payment"/"Earned" columns).
+    # A cell there that isn't an amount (e.g. "Visa" in a payment-method column) is ignored.
+    "income": ("income", "earned", "payment", "payments", "deposit", "deposits", "received", "money in"),
 }
 REQUIRED = ("date", "amount", "vendor")
 MAX_HEADER_SCAN = 15
 SIGNS = ("positive", "negative")
-_TOTAL_LABEL = re.compile(r"(?:grand |sub)?totals?:?|sum:?", re.I)
+_TOTAL_LABEL = re.compile(r"(?:grand |sub)?totals?(?: \w+)?:?|sum:?|delta:?|net:?|difference:?", re.I)
+_DASH = {"-", "–", "—"}  # spreadsheet "accounting" format shows an empty/zero amount as a dash
+# Date cells meaning "every month, no particular day" (fixed bills listed at the top of a month tab).
+UNDATED_WORDS = {"monthly", "recurring", "autopay", "auto pay", "bill", "bills", "fixed"}
 
 
 class TabError(Exception):
@@ -39,6 +45,10 @@ class TabError(Exception):
 
 def parse_tab_name(name: str, default_year: int | None = None) -> tuple[int, int] | None:
     """'Jan 2026', 'January 2026', '2026-01', '01/2026', "Jan '26" -> (year, month); None if it isn't a month tab."""
+    if " - " in name:  # Google's CSV download is named "<Spreadsheet> - <Tab>": either part may name the month
+        found = {parse_tab_name(part, default_year) for part in name.split(" - ")} - {None}
+        if len(found) == 1:
+            return found.pop()
     t = re.sub(r"[’'`]", "", name.strip().lower())
     t = re.sub(r"\s+", " ", t)
     m = re.fullmatch(rf"({_MONTH_RX})[\s\-_/.,]*(\d{{4}}|\d{{2}})?", t)
@@ -180,9 +190,16 @@ def parse_tab(rows: list[list[str]], year: int, month: int, *, columns: dict[str
             continue
         out.rows_read += 1
         d_txt, a_txt, v_txt = (_cell(row, ix[f]) for f in REQUIRED)
+        a_txt = "" if a_txt in _DASH else a_txt
+        in_txt = _cell(row, ix.get("income")) if ix.get("income") not in (None, ix["amount"]) else ""
+        in_txt = "" if in_txt in _DASH else in_txt
+        try:
+            in_cents = abs(parse_amount(in_txt)) if in_txt else None
+        except ValueError:
+            in_cents = None  # not an amount: a payment-method column, not an income column
         cat = _cell(row, ix.get("category")) or None
         notes = _cell(row, ix.get("notes")) or None
-        if not (d_txt or a_txt or v_txt):
+        if not (d_txt or a_txt or v_txt or in_cents):
             out.ignored_rows += 1
             if cat or notes:
                 out.problems.append(SheetProblem(rn, "warning", "Row has a category or note but no date, amount or vendor.", raw))
@@ -190,20 +207,29 @@ def parse_tab(rows: list[list[str]], year: int, month: int, *, columns: dict[str
         if _TOTAL_LABEL.fullmatch(d_txt) or (not d_txt and (_TOTAL_LABEL.fullmatch(v_txt) or _TOTAL_LABEL.fullmatch(raw[0]))):
             out.ignored_rows += 1  # a totals row, not a purchase ("Total Wine" with a date is still a purchase)
             continue
+        day_known = d_txt.lower() not in UNDATED_WORDS
         try:
-            d = parse_entry_date(d_txt, year, month)
+            d = parse_entry_date(d_txt, year, month) if day_known else date(year, month, 1)
         except ValueError as e:
             out.problems.append(SheetProblem(rn, "error", f"Row skipped: {e}.", raw))
             continue
-        try:
-            cents = parse_amount(a_txt)
-        except ValueError as e:
-            out.problems.append(SheetProblem(rn, "error", f"Row skipped: {e}.", raw))
-            continue
-        if spending_sign == "positive":
-            cents = cents if (cat and cat.lower() in income) else -cents
-        elif cat and cat.lower() in income:
-            pass  # negative-spending sheets already write income as positive
+        if in_cents is not None:  # money in, from the income column
+            if a_txt:
+                out.problems.append(SheetProblem(
+                    rn, "error", f"Row skipped: it has both a {cols.labels['amount']!r} and a "
+                                 f"{cols.labels['income']!r} amount; which one is it?", raw))
+                continue
+            cents = in_cents
+        else:
+            try:
+                cents = parse_amount(a_txt)
+            except ValueError as e:
+                out.problems.append(SheetProblem(rn, "error", f"Row skipped: {e}.", raw))
+                continue
+            if spending_sign == "positive":
+                cents = cents if (cat and cat.lower() in income) else -cents
+            elif cat and cat.lower() in income:
+                pass  # negative-spending sheets already write income as positive
         if not v_txt:
             out.problems.append(SheetProblem(rn, "warning", "No vendor.", raw))
         if cents == 0:
@@ -218,6 +244,7 @@ def parse_tab(rows: list[list[str]], year: int, month: int, *, columns: dict[str
                                "identical purchases?", raw))
         else:
             first_row[key] = rn
-        out.entries.append(SheetEntry(rn, d, cents, v_txt or "(no vendor)", cat, notes, raw, _hash(d, cents, v_txt, seen[key])))
+        out.entries.append(SheetEntry(rn, d, cents, v_txt or "(no vendor)", cat, notes, raw,
+                                      _hash(d, cents, v_txt, seen[key]), day_known))
         seen[key] += 1
     return out
