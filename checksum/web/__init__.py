@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -30,17 +31,19 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
 
+from .. import analytics
 from ..bulk import import_folder
 from ..config import ConfigError, load_reconcile_rules, load_sheet_config, load_statements_folder
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
 from ..money import fmt_cents
 from ..paths import data_dir, ensure_private_dir
-from ..reconcile import reconcile
 from ..paths import db_path as default_db_path
+from ..reconcile import reconcile
 from ..sheets import SourceError, build_source, sync_sheet
 from ..store import (ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError,
                      suggest_account)
+from . import charts
 from .analysis import Analysis, analyze_pdf_file
 
 PENDING_TTL = 15 * 60
@@ -206,6 +209,162 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         back = f.get("status") if f.get("status") in ISSUE_STATUSES + ("all",) else "open"
         return redirect(url_for("reconcile_page", month=month, status=back) + f"#{f.get('next', '')}")
 
+    # ---- analytics: cash flow, trends, insights ----
+
+    def analysis():
+        try:
+            rules = rules_loader()
+        except ConfigError:
+            rules = None  # the Reconcile page reports the config error
+        return store().analysis(rules)
+
+    def month_label(m: str, months: list[str]) -> str:
+        y, mo = m.split("-")
+        multi_year = len({x[:4] for x in months}) > 1
+        return calendar.month_abbr[int(mo)] + (f" '{y[2:]}" if multi_year else "")
+
+    def safe_back(value: str | None, default: str) -> str:
+        v = value or default
+        return v if v.startswith("/") and not v.startswith("//") and "\\" not in v else default
+
+    @app.get("/cashflow")
+    def cashflow():
+        a = analysis()
+        if not a.months:
+            return render_template("cashflow.html", empty=True)
+        shown = a.months[-12:]
+        month = request.args.get("month") or shown[-1]
+        if month not in a.flows:
+            abort(404, "No data for that month.")
+        f = a.flows[month]
+        labels = [month_label(m, shown) for m in shown]
+        flow_chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
+                                          ("Spending", "s-out", [a.flows[m].spending for m in shown])],
+                                 line=("Net", "s-net", [a.flows[m].net for m in shown]),
+                                 marks={i for i, m in enumerate(shown) if a.flows[m].partial},
+                                 title="Money in and spending by month")
+        cats = []
+        for cat, spent in sorted(f.by_category.items(), key=lambda kv: -kv[1]):
+            typical, n = a.typical(cat, month)
+            cats.append(dict(name=cat, spent=spent, typical=typical, n=n,
+                             meter=charts.meter(max(spent, 0), max(f.spending, 1), css="s-out" if cat != analytics.UNCATEGORIZED else "s-muted",
+                                                label=f"{cat}: {charts.money(spent)}")))
+        month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
+        largest = sorted(month_txns, key=lambda t: t.amount_cents)[:8]
+        recent = set(a.months[-3:])
+        unc = Counter()
+        for t in a.txns:
+            if t.flow == "spending" and t.category == analytics.UNCATEGORIZED and t.month in recent:
+                unc[t.merchant] -= t.amount_cents
+        # Balances over time: carry each account's last closing balance forward.
+        bank_accts = [n for n, k in a.account_kinds.items() if k == "bank"]
+        card_accts = [n for n, k in a.account_kinds.items() if k == "card"]
+        def at(acct, m):
+            known = [mm for mm in a.balances.get(acct, {}) if mm <= m]
+            return a.balances[acct][max(known)] if known else None
+        cash = [sum(v for v in (at(x, m) for x in bank_accts) if v is not None) for m in shown]
+        owed = [sum(v for v in (at(x, m) for x in card_accts) if v is not None) for m in shown]
+        balance_chart = charts.lines(labels, [("Cash in bank accounts", "s-in", cash), ("Owed on cards", "s-out", owed),
+                                              ("Cash minus card balances", "s-net", [c - o for c, o in zip(cash, owed)])],
+                                     title="Balances at each statement's close")
+        return render_template("cashflow.html", empty=False, a=a, f=f, month=month, shown=shown, flow_chart=flow_chart,
+                               balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
+                               categories=category_choices(a), savings_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
+                               month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
+
+    def category_choices(a) -> list[str]:
+        names = {c for c in a.categories if c != analytics.UNCATEGORIZED}
+        return sorted(names) + ["Not spending"]
+
+    @app.post("/merchants/category")
+    def merchant_category():
+        try:
+            store().set_merchant_category(request.form.get("merchant", ""), request.form.get("category", ""))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(safe_back(request.form.get("next"), url_for("cashflow")))
+
+    @app.post("/recurring/name")
+    def recurring_name():
+        f = request.form
+        try:
+            anchor = int(f["anchor"]) if f.get("anchor") else None
+        except ValueError:
+            abort(400, "Unknown amount.")
+        try:
+            store().set_recurring_name(f.get("merchant", ""), anchor, f.get("name", ""))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(safe_back(f.get("next"), url_for("trends") + "#recurring"))
+
+    @app.get("/trends")
+    def trends():
+        a = analysis()
+        if not a.months:
+            return render_template("trends.html", empty=True)
+        shown = a.months[-6:]
+        current = shown[-1]
+        rows = []
+        for cat in a.categories:
+            vals = [a.flows[m].by_category.get(cat, 0) for m in shown]
+            typical, n = a.typical(cat, current)
+            this = vals[-1]
+            change = None if not typical else round((this - typical) * 100 / typical)
+            rows.append(dict(name=cat, vals=vals, this=this, typical=typical, n=n, change=change,
+                             spark=charts.spark(vals, css="s-out" if change and change > 20 else "s-accent",
+                                                label=f"{cat}: " + ", ".join(f"{month_label(m, shown)} {charts.money(v)}" for m, v in zip(shown, vals)))))
+        rows.sort(key=lambda r: -max(r["this"], r["typical"] or 0))
+        last3 = set(a.months[-3:])
+        merch = Counter()
+        for t in a.txns:
+            if t.flow == "spending" and t.month in last3:
+                merch[t.merchant] -= t.amount_cents
+        top_merchants = []
+        for m, total in merch.most_common(12):
+            vals = [-sum(t.amount_cents for t in a.txns if t.merchant == m and t.flow == "spending" and t.month == mm) for mm in shown]
+            top_merchants.append(dict(name=analytics.title(m), total=total, spark=charts.spark(vals, label=analytics.title(m))))
+        coverage = [(month_label(m, shown), round(a.flows[m].coverage * 100)) for m in shown]
+        return render_template("trends.html", empty=False, a=a, rows=rows, shown=shown, current=current,
+                               labels=[month_label(m, shown) for m in shown], top_merchants=top_merchants,
+                               coverage=coverage, recurring=a.recurring, title=analytics.title, as_of=a.as_of,
+                               baseline_ok=analytics.COVERAGE_FOR_BASELINE)
+
+    @app.get("/insights")
+    def insights_page():
+        a = analysis()
+        found = analytics.insights(a)
+        decisions = store().insight_decisions()
+        active = [i for i in found if i.fingerprint not in decisions]
+        hidden = [(i, decisions[i.fingerprint]) for i in found if i.fingerprint in decisions]
+        # What-if: cut a category by a percentage, based on its average over the last 3 months.
+        cats = [c for c in a.categories if c != analytics.UNCATEGORIZED]
+        whatif = None
+        cat = request.args.get("cat")
+        if cat:
+            try:
+                pct = max(1, min(100, int(request.args.get("pct", "20"))))
+            except ValueError:
+                abort(400, "Percent must be a number.")
+            if cat not in cats:
+                abort(400, "Unknown category.")
+            recent = a.months[-3:]
+            avg = sum(a.flows[m].by_category.get(cat, 0) for m in recent) // max(1, len(recent))
+            whatif = dict(cat=cat, pct=pct, avg=avg, monthly=avg * pct // 100, yearly=avg * pct // 100 * 12, months=len(recent))
+        return render_template("insights.html", a=a, active=active, hidden=hidden, cats=cats, whatif=whatif,
+                               total=sum(i.annual_cents for i in active), title=analytics.title)
+
+    @app.post("/insights/decide")
+    def insight_decide():
+        fp, decision = request.form.get("fingerprint", ""), request.form.get("decision", "")
+        found = {i.fingerprint: i for i in analytics.insights(analysis())}
+        if fp not in found and decision != "reopen":
+            return error_page("That idea no longer applies (the data changed since this page was loaded).", 400)
+        try:
+            store().decide_insight(fp, decision, found[fp].title if fp in found else "")
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("insights_page") + (f"#{request.form['next']}" if request.form.get("next") else ""))
+
     @app.get("/")
     def overview():
         st = store()
@@ -227,6 +386,13 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                   url_for("reconcile_page", month=month), "Reconcile"))
         if counts["open"]:
             attention.append(("warn", f"{counts['open']} spending-log row(s) to review.", url_for("sheet_issues"), "Review"))
+        if st.analysis_ready():
+            ideas = [i for i in analytics.insights(analysis()) if i.fingerprint not in st.insight_decisions()]
+            saving = sum(i.annual_cents for i in ideas)
+            if ideas:
+                attention.append(("info", f"{len(ideas)} idea(s) for spending less" +
+                                  (f", worth about {charts.money(saving)} a year." if saving else "."),
+                                  url_for("insights_page"), "Insights"))
         if counts["confirmed"]:
             attention.append(("warn", f"{counts['confirmed']} spending-log row(s) you marked as needing a fix in the sheet.",
                               url_for("sheet_issues", status="confirmed"), "See them"))

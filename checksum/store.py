@@ -124,6 +124,32 @@ CREATE TABLE recon_reviews (
   summary TEXT NOT NULL,
   decided_at TEXT NOT NULL
 );
+""", """
+-- Categories you assign to merchants (they win over the spending log and over learned categories).
+CREATE TABLE merchant_categories (
+  merchant TEXT PRIMARY KEY,
+  category TEXT NOT NULL,
+  set_at TEXT NOT NULL
+);
+-- Decisions on savings ideas: dismissed for good, or snoozed until a date.
+CREATE TABLE insight_reviews (
+  fingerprint TEXT PRIMARY KEY,
+  decision TEXT NOT NULL CHECK (decision IN ('dismissed','snoozed')),
+  until TEXT,
+  summary TEXT NOT NULL,
+  decided_at TEXT NOT NULL
+);
+""", """
+-- Your names for recurring charges ("Subaru car loan"): a merchant plus the usual amount it was named at, so two
+-- loans at one servicer can have different names and a name survives small price changes.
+CREATE TABLE recurring_names (
+  id INTEGER PRIMARY KEY,
+  merchant TEXT NOT NULL,
+  anchor_cents INTEGER,
+  name TEXT NOT NULL,
+  set_at TEXT NOT NULL,
+  UNIQUE (merchant, anchor_cents)
+);
 """]
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -471,6 +497,83 @@ class Store:
                                  VALUES (?,?,?,?,?,?) ON CONFLICT (fingerprint) DO UPDATE SET decision=excluded.decision,
                                  note=excluded.note, summary=excluded.summary, decided_at=excluded.decided_at""",
                               (fingerprint, decision, note, month, summary[:300], _now()))
+
+    # ---- analytics ----
+
+    def analysis(self, rules=None):
+        """Cash flow, categories, balances and recurring charges, computed from what's stored right now."""
+        from .analytics import build
+
+        bank = [dict(id=r["id"], account_id=r["account_id"], account=r["name"], kind=r["kind"],
+                     posted=date.fromisoformat(r["posted"]), amount_cents=r["amount_cents"], description=r["description"])
+                for r in self.conn.execute("""SELECT t.*, a.name, a.kind FROM bank_txns t JOIN accounts a ON a.id = t.account_id
+                                              ORDER BY t.posted, t.id""")]
+        statements = [dict(account=r["name"], kind=r["kind"], period_start=date.fromisoformat(r["period_start"]),
+                           period_end=date.fromisoformat(r["period_end"]), closing_cents=r["closing_cents"])
+                      for r in self.conn.execute("SELECT s.*, a.name, a.kind FROM statements s JOIN accounts a ON a.id = s.account_id")]
+        sheet, sheet_bank, months = self.recon_inputs()
+        return build(bank, statements, sheet, sheet_bank, months, rules, self.merchant_categories(), self.recurring_names())
+
+    def recurring_names(self) -> list[tuple[str, int | None, str]]:
+        return [(r["merchant"], r["anchor_cents"], r["name"]) for r in self.conn.execute("SELECT * FROM recurring_names")]
+
+    def set_recurring_name(self, merchant: str, anchor_cents: int | None, name: str | None) -> None:
+        """Name a recurring charge (an empty name removes it). Replaces any name within 15% of the same amount."""
+        merchant, name = (merchant or "").strip(), (name or "").strip()
+        if not merchant or len(merchant) > 80:
+            raise StoreError("Unknown merchant.")
+        if len(name) > 60:
+            raise StoreError("Names are at most 60 characters.")
+        if anchor_cents is not None and anchor_cents <= 0:
+            raise StoreError("Unknown amount.")
+        with self.conn:
+            for r in self.conn.execute("SELECT * FROM recurring_names WHERE merchant=?", (merchant,)).fetchall():
+                a = r["anchor_cents"]
+                if a is None or anchor_cents is None or abs(a - anchor_cents) <= 0.15 * a:
+                    self.conn.execute("DELETE FROM recurring_names WHERE id=?", (r["id"],))
+            if name:
+                self.conn.execute("INSERT INTO recurring_names (merchant, anchor_cents, name, set_at) VALUES (?,?,?,?)",
+                                  (merchant, anchor_cents, name, _now()))
+
+    def analysis_ready(self) -> bool:
+        return self.conn.execute("SELECT 1 FROM bank_txns LIMIT 1").fetchone() is not None
+
+    def merchant_categories(self) -> dict[str, str]:
+        return {r["merchant"]: r["category"] for r in self.conn.execute("SELECT * FROM merchant_categories")}
+
+    def set_merchant_category(self, merchant: str, category: str | None) -> None:
+        merchant, category = (merchant or "").strip(), (category or "").strip()
+        if not merchant or len(merchant) > 80:
+            raise StoreError("Unknown merchant.")
+        with self.conn:
+            if not category:
+                self.conn.execute("DELETE FROM merchant_categories WHERE merchant=?", (merchant,))
+            elif len(category) > 40:
+                raise StoreError("Category names are at most 40 characters.")
+            else:
+                self.conn.execute("""INSERT INTO merchant_categories (merchant, category, set_at) VALUES (?,?,?)
+                                     ON CONFLICT (merchant) DO UPDATE SET category=excluded.category, set_at=excluded.set_at""",
+                                  (merchant, category, _now()))
+
+    def insight_decisions(self, today: date | None = None) -> dict[str, sqlite3.Row]:
+        """Decisions still in force (a snooze ends on its date)."""
+        today = (today or date.today()).isoformat()
+        return {r["fingerprint"]: r for r in self.conn.execute(
+            "SELECT * FROM insight_reviews WHERE decision='dismissed' OR until > ?", (today,))}
+
+    def decide_insight(self, fingerprint: str, decision: str, summary: str, today: date | None = None) -> None:
+        if decision == "reopen":
+            with self.conn:
+                self.conn.execute("DELETE FROM insight_reviews WHERE fingerprint=?", (fingerprint,))
+            return
+        if decision not in ("dismissed", "snoozed"):
+            raise StoreError("Decision must be dismissed, snoozed or reopen.")
+        until = ((today or date.today()) + timedelta(days=30)).isoformat() if decision == "snoozed" else None
+        with self.conn:
+            self.conn.execute("""INSERT INTO insight_reviews (fingerprint, decision, until, summary, decided_at)
+                                 VALUES (?,?,?,?,?) ON CONFLICT (fingerprint) DO UPDATE SET decision=excluded.decision,
+                                 until=excluded.until, summary=excluded.summary, decided_at=excluded.decided_at""",
+                              (fingerprint, decision, until, summary[:300], _now()))
 
     # ---- overview ----
 

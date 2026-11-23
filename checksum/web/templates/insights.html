@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Insights &middot; Checksum{% endblock %}
+{% block main %}
+<div class="page-head"><div><p class="eyebrow">Ways to spend less</p><h1>Insights</h1></div></div>
+<p>Ideas from your own transactions, recalculated every time statements are imported. Each shows the charges behind it;
+   dismiss the ones that don't apply, or put one aside for 30 days.</p>
+<div class="stats">
+  <div class="t-ok"><strong>{{ total | money }}</strong><span>possible savings a year</span></div>
+  <div><strong>{{ active | length }}</strong><span>idea(s) to look at</span></div>
+  <div class="t-muted"><strong>{{ hidden | length }}</strong><span>dismissed or set aside</span></div>
+</div>
+
+{% set icons = {"fee": "Fee", "price_up": "Price up", "spike": "Spike", "small_purchases": "Habit", "recurring": "Recurring", "uncategorized": "Data"} %}
+{% for i in active %}
+<section class="card insight k-{{ i.kind }}" id="n-{{ i.fingerprint }}">
+  <div class="insight-head"><span class="chip">{{ icons[i.kind] }}</span>
+    {% if i.annual_cents %}<span class="save">save ~{{ i.annual_cents | money }}/yr</span>{% endif %}</div>
+  <h2>{{ i.title }}</h2>
+  <p>{{ i.detail }}</p>
+  {% if i.evidence %}
+  <details><summary>The charges behind this ({{ i.evidence | length }})</summary>
+    <table class="compact"><tbody>{% for t in i.evidence %}<tr><td class="nowrap">{{ t.posted }}</td><td>{% if t.label %}<strong>{{ t.label }}</strong> &middot; {% endif %}{{ t.description }}</td>
+      <td class="muted">{{ t.account }}</td><td class="num out">{{ t.amount_cents | flow }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+  {% endif %}
+  <form class="buttons" method="post" action="{{ url_for('insight_decide') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="fingerprint" value="{{ i.fingerprint }}">
+    {% if not loop.last %}<input type="hidden" name="next" value="n-{{ loop.nextitem.fingerprint }}">{% endif %}
+    <button type="submit" name="decision" value="dismissed" class="secondary">Doesn't apply</button>
+    <button type="submit" name="decision" value="snoozed" class="secondary">Not now (30 days)</button>
+  </form>
+</section>
+{% else %}
+<p class="banner ok"><strong>Nothing to look at right now.</strong> New ideas appear as statements are added.</p>
+{% endfor %}
+
+<h2>What if&hellip;</h2>
+<form class="filters" method="get" action="{{ url_for('insights_page') }}">
+  <label>Cut <select name="cat">{% for c in cats %}<option{{ " selected" if whatif and whatif.cat == c }}>{{ c }}</option>{% endfor %}</select></label>
+  <label>by (%) <input name="pct" type="number" min="1" max="100" value="{{ whatif.pct if whatif else 20 }}"></label>
+  <button type="submit">Calculate</button>
+</form>
+{% if whatif %}
+<p class="banner ok"><strong>{{ whatif.monthly | money }} a month, {{ whatif.yearly | money }} a year.</strong>
+  {{ whatif.cat }} averaged {{ whatif.avg | money }} a month over the last {{ whatif.months }} month(s); cutting it by {{ whatif.pct }}%.</p>
+{% endif %}
+
+{% if hidden %}
+<details><summary>Dismissed or set aside ({{ hidden | length }})</summary>
+  <ul class="hidden-list">{% for i, d in hidden %}<li>{{ i.title }} <span class="muted">({{ "dismissed" if d.decision == "dismissed" else "back on " ~ d.until }})</span>
+    <form method="post" action="{{ url_for('insight_decide') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="fingerprint" value="{{ i.fingerprint }}"><button type="submit" name="decision" value="reopen" class="secondary">Bring back</button></form></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% endblock %}
