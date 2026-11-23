@@ -12,7 +12,7 @@ dependencies = ["pdfplumber>=0.11", "flask>=3.0"]
 
 [project.optional-dependencies]
 dev = ["reportlab>=4"]  # generates synthetic statement PDFs for tests
-sheets = ["google-auth>=2.0", "requests>=2.31"]  # only for reading Google Sheets (not needed for CSV folders)
+sheets = ["google-auth>=2.0", "requests>=2.31", "openpyxl>=3.1"]  # Google Sheets/Drive (openpyxl: Excel files in Drive)
 
 [tool.setuptools.packages.find]
 include = ["checksum*"]

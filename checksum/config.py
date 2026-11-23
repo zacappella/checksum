@@ -22,7 +22,10 @@ source = "csv"
 
 # --- source = "google" ---
 # Paste the spreadsheet's URL or just its ID.
+# Either one spreadsheet with a tab per month:
 # spreadsheet_id = "https://docs.google.com/spreadsheets/d/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX/edit"
+# or a Drive folder of spreadsheets (sub-folders named by year are read too; the year comes from the folder):
+# folder = "https://drive.google.com/drive/folders/XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
 # Path to the service-account key file (a secret: keep it OUTSIDE the repo, readable only by you).
 # credentials_file = "~/.config/checksum/service-account.json"
 
@@ -67,6 +70,7 @@ class ConfigError(Exception):
 class SheetConfig:
     source: str = "csv"
     spreadsheet_id: str | None = None
+    folder_id: str | None = None  # a Drive folder of spreadsheets (e.g. year folders of monthly spreadsheets)
     credentials_file: Path | None = None
     csv_dir: Path | None = None
     default_year: int | None = None
@@ -83,6 +87,14 @@ def extract_spreadsheet_id(value: str) -> str:
     return candidate
 
 
+def extract_folder_id(value: str) -> str:
+    m = re.search(r"/folders/([A-Za-z0-9_-]+)", value)
+    candidate = m.group(1) if m else value.strip()
+    if not SHEET_ID_RE.fullmatch(candidate):
+        raise ConfigError("folder doesn't look like a Google Drive folder ID or URL.")
+    return candidate
+
+
 def _path(value, key: str) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{key} must be a path string.")
@@ -90,7 +102,7 @@ def _path(value, key: str) -> Path:
 
 
 def parse_sheet_config(data: dict) -> SheetConfig:
-    unknown = set(data) - {"source", "spreadsheet_id", "credentials_file", "csv_dir", "default_year", "columns",
+    unknown = set(data) - {"source", "spreadsheet_id", "folder", "credentials_file", "csv_dir", "default_year", "columns",
                            "spending_sign", "income_categories"}
     if unknown:
         raise ConfigError(f"Unknown [sheet] setting(s): {', '.join(sorted(unknown))}.")
@@ -111,9 +123,13 @@ def parse_sheet_config(data: dict) -> SheetConfig:
         raise ConfigError("[sheet] income_categories must be a list of strings.")
     cfg = dict(source=source, default_year=year, columns=cols, spending_sign=sign, income_categories=tuple(income))
     if source == "google":
-        if "spreadsheet_id" not in data or "credentials_file" not in data:
-            raise ConfigError('[sheet] source = "google" needs spreadsheet_id and credentials_file.')
-        cfg["spreadsheet_id"] = extract_spreadsheet_id(str(data["spreadsheet_id"]))
+        if ("spreadsheet_id" in data) == ("folder" in data) or "credentials_file" not in data:
+            raise ConfigError('[sheet] source = "google" needs credentials_file and either spreadsheet_id (one '
+                              'spreadsheet with a tab per month) or folder (a Drive folder of spreadsheets).')
+        if "folder" in data:
+            cfg["folder_id"] = extract_folder_id(str(data["folder"]))
+        else:
+            cfg["spreadsheet_id"] = extract_spreadsheet_id(str(data["spreadsheet_id"]))
         cfg["credentials_file"] = _path(data["credentials_file"], "credentials_file")
     else:
         if "csv_dir" not in data:

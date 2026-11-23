@@ -48,6 +48,7 @@ from .analysis import Analysis, analyze_pdf_file
 
 PENDING_TTL = 15 * 60
 SYNC_STALE_DAYS = 7
+AUTO_SYNC_HOURS = 6  # opening the overview re-syncs a Google spending log older than this
 THEMES = ("system", "light", "dark")
 THEME_COOKIE = "checksum_theme"  # the overview nudges you to sync the spending log after this long
 PENDING_MAX = 10
@@ -368,12 +369,23 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     @app.get("/")
     def overview():
         st = store()
-        accounts, stats = st.accounts(), st.account_stats()
-        tabs, last, counts = st.sheet_tabs(), st.last_sync(), st.issue_counts()
         try:
             sheet_cfg, sheet_error = config_loader(), None
         except ConfigError as e:
             sheet_cfg, sheet_error = None, str(e)
+        # Automatic pull: a Google spending log is re-synced when it's stale. A failure is recorded as a sync (so it
+        # isn't retried on every page load) and shows under "Needs attention".
+        auto_synced = None
+        if sheet_cfg is not None and sheet_cfg.source == "google":
+            prev = st.last_sync()
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(prev["finished_at"])) if prev else None
+            if age is None or age.total_seconds() >= AUTO_SYNC_HOURS * 3600:
+                try:
+                    auto_synced = sync_sheet(source_factory(sheet_cfg), st, sheet_cfg)
+                except SourceError:
+                    pass  # recorded by sync_sheet; reported below as a failed sync
+        accounts, stats = st.accounts(), st.account_stats()
+        tabs, last, counts = st.sheet_tabs(), st.last_sync(), st.issue_counts()
 
         attention = []  # (level, text, link, link text): what's waiting on you, most important first
         results, decisions, _ = run_reconcile()
@@ -412,7 +424,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             if last is None:
                 attention.append(("info", "The spending log has never been synced.", url_for("sheet"), "Sync"))
             elif not last["ok"]:
-                attention.append(("bad", "The last spending-log sync failed.", url_for("sheet"), "Details"))
+                why = json.loads(last["summary"]).get("error", "") if last["summary"] else ""
+                attention.append(("bad", "The last spending-log sync failed" + (f": {why}" if why else "."), url_for("sheet"),
+                                  "Details"))
             else:
                 age = (datetime.now(timezone.utc) - datetime.fromisoformat(last["finished_at"])).days
                 if age >= SYNC_STALE_DAYS:
@@ -426,7 +440,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         months = st.months()
         tiles = dict(accounts=len(accounts), statements=sum(s["statements"] for s in stats.values()),
                      entries=sum(t["entries"] for t in tabs), review=recon_open + counts["open"])
-        return render_template("overview.html", attention=attention, steps=steps, tiles=tiles,
+        return render_template("overview.html", attention=attention, steps=steps, tiles=tiles, auto_synced=auto_synced,
                                setup_done=all(done for _, done, _ in steps), latest=st.latest_statements(),
                                month=months[0] if months else None, last=last, tabs=tabs, sheet_error=sheet_error,
                                sheet_ok=sheet_cfg is not None)

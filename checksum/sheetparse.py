@@ -33,7 +33,7 @@ ALIASES = {
 REQUIRED = ("date", "amount", "vendor")
 MAX_HEADER_SCAN = 15
 SIGNS = ("positive", "negative")
-_TOTAL_LABEL = re.compile(r"(?:grand |sub)?totals?(?: \w+)?:?|sum:?|delta:?|net:?|difference:?", re.I)
+_TOTAL_LABEL = re.compile(r"(?:grand |sub)?totals?(?: \w+)?:?|sum:?|delta:?|net:?|difference:?|notes?:?|comments?:?", re.I)
 _DASH = {"-", "–", "—"}  # spreadsheet "accounting" format shows an empty/zero amount as a dash
 # Date cells meaning "every month, no particular day" (fixed bills listed at the top of a month tab).
 UNDATED_WORDS = {"monthly", "recurring", "autopay", "auto pay", "bill", "bills", "fixed"}

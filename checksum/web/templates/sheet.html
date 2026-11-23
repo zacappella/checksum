@@ -16,6 +16,7 @@
        {% if source_kind == "google" %}Syncing contacts Google (read-only) and nothing else.{% endif %}</p>
     <label><input type="checkbox" name="force" value="1"> Re-parse every tab, even unchanged ones</label>
     <button type="submit">Sync now</button>
+    {% if source_kind == "google" %}<p class="muted">It also syncs on its own when you open the Overview and the last sync is over 6 hours old.</p>{% endif %}
   </form>
 {% endif %}
 

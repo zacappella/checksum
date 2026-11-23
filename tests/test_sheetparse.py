@@ -190,14 +190,15 @@ class TestCostAndPaymentLayout(unittest.TestCase):
                 ["", "", "", "", "", ""],
                 ["Total Spent:", "158.09", "", "", "", ""],
                 ["Total Earned:", "2025.50", "", "", "", ""],
-                ["Delta", "1867.41", "", "A free-text comment about the month", "", ""]]
+                ["Delta", "1867.41", "", "A free-text comment about the month", "", ""],
+                ["NOTES", "Ended up pulling $500 from savings", "", "", "", ""]]
 
     def test_every_row_is_read(self):
         t = sp.parse_tab(self.rows(), 2026, 10)
         self.assertEqual(t.problems, [])
         self.assertEqual([(e.entry_date.day, e.amount_cents, e.day_known) for e in t.entries],
                          [(1, -10000, False), (1, -1599, False), (3, -4210, True), (7, 200000, True), (9, 2550, True)])
-        self.assertEqual(t.ignored_rows, 3)  # the three summary rows
+        self.assertEqual(t.ignored_rows, 4)  # the three summary rows and the notes row
 
     def test_income_is_money_in_whatever_the_spending_sign(self):
         t = sp.parse_tab(self.rows(), 2026, 10, spending_sign="negative")

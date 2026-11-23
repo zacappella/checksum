@@ -278,3 +278,58 @@ class TestIsolation(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAutoSync(Base):
+    """Opening the Overview pulls a stale Google spending log; CSV folders are never synced automatically."""
+
+    class FakeSource:
+        name = "google-folder:fake"
+
+        def __init__(self, fail=None):
+            self.fail, self.listed = fail, 0
+
+        def list_tabs(self):
+            self.listed += 1
+            if self.fail:
+                from checksum.sheets import SourceError
+                raise SourceError(self.fail)
+            return ["October - Budget"]
+
+        def read_tabs(self, tabs):
+            return {"October - Budget": [["Date", "Cost", "Merchant"], ["5", "12.00", "Cafe"]]}
+
+        def year_hint(self, tab):
+            return 2026
+
+    def app_with(self, source, kind="google"):
+        cfg = SheetConfig(source=kind, folder_id="F" * 25, csv_dir=self.csv, default_year=2026)
+        app = create_app(TOKEN, db_path=self.db, config_loader=lambda: cfg, source_factory=lambda c: source)
+        c = app.test_client()
+        c.get(f"/?token={TOKEN}")  # sign in without following the redirect to the Overview
+        return c
+
+    def test_stale_google_log_is_synced_once_then_left_alone(self):
+        src = self.FakeSource()
+        c = self.app_with(src)
+        html = c.get("/").get_data(as_text=True)
+        self.assertIn("Spending log synced just now.", html)
+        self.assertIn("1 tab(s) checked, 1 updated", html)
+        self.assertEqual(src.listed, 1)
+        self.assertNotIn("synced just now", c.get("/").get_data(as_text=True))  # fresh: not again
+        self.assertEqual(src.listed, 1)
+        self.assertIn("It also syncs on its own", c.get("/sheet").get_data(as_text=True))
+
+    def test_failure_is_shown_and_not_retried_every_load(self):
+        src = self.FakeSource(fail="The Google Drive API isn't enabled for your Google Cloud project.")
+        c = self.app_with(src)
+        html = c.get("/").get_data(as_text=True)
+        self.assertIn("The last spending-log sync failed: The Google Drive API isn&#39;t enabled", html)
+        c.get("/")
+        self.assertEqual(src.listed, 1)
+
+    def test_csv_folders_are_not_synced_automatically(self):
+        src = self.FakeSource()
+        c = self.app_with(src, kind="csv")
+        self.assertIn("never been synced", c.get("/").get_data(as_text=True))
+        self.assertEqual(src.listed, 0)

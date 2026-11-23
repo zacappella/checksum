@@ -283,5 +283,149 @@ class TestSync(SyncBase):
         self.assertEqual(self.store.sheet_entries("Jan 2026")[0]["amount_cents"], -120000)
 
 
+FOLDER = "1FakeFolderIdForTestsOnly000000000"
+
+
+class FakeDrive:
+    """A tiny Drive + Sheets: folders hold files; spreadsheets hold tabs; tab values by (spreadsheet id, tab)."""
+
+    def __init__(self, tree, sheets, values=None, page=2, fail=None):
+        self.tree, self.sheets, self.values, self.page, self.fail, self.calls = tree, sheets, values or {}, page, fail, []
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append((url, params))
+        if self.fail:
+            return FakeResp(*self.fail)
+        if url == sh.DRIVE_API:
+            parent = params["q"].split("'")[1]
+            files = self.tree.get(parent, [])
+            start = int(params.get("pageToken", 0))
+            body = {"files": [dict(id=i, name=n, mimeType=m) for i, n, m in files[start:start + self.page]]}
+            if start + self.page < len(files):
+                body["nextPageToken"] = str(start + self.page)
+            return FakeResp(200, body)
+        sid = url.split("/spreadsheets/")[1].split("/")[0]
+        if url.endswith("/values:batchGet"):
+            names = [v.strip("'").replace("''", "'") for k, v in params if k == "ranges"]
+            return FakeResp(200, {"valueRanges": [{"values": self.values.get((sid, n), [])} for n in names]})
+        return FakeResp(200, {"sheets": [{"properties": {"title": t, "sheetType": ty}} for t, ty in self.sheets[sid]]})
+
+
+def drive(**kw):
+    F, S = sh.FOLDER_MIME, sh.SHEET_MIME
+    tree = {FOLDER: [("y26", "2026", F), ("y27", "2027", F), ("notes", "Notes doc", "application/vnd.google-apps.document")],
+            "y26": [("oct26", "October", S), ("sep26", "September", S), ("old", "archive", F)],
+            "old": [("x", "Scratch", S)],
+            "y27": [("oct27", "October", S), ("jan27", "January", S)]}
+    sheets = {"oct26": [("Budget", "GRID"), ("Chart", "OBJECT")], "sep26": [("Budget", "GRID")], "x": [("Sheet1", "GRID")],
+              "oct27": [("Budget", "GRID")], "jan27": [("Budget", "GRID")]}
+    return FakeDrive(tree, sheets, **kw)
+
+
+class TestDriveFolderSource(SyncBase):
+    def test_lists_spreadsheets_in_year_folders_with_stable_names(self):
+        src = sh.GoogleDriveFolderSource(FOLDER, session=drive())
+        tabs = src.list_tabs()
+        self.assertEqual(tabs, ["October - Budget", "Scratch - Sheet1", "September - Budget", "January - Budget",
+                                "October 2027 - Budget"])  # 2026's names never change when 2027 arrives
+        self.assertEqual([src.year_hint(t) for t in tabs], [2026, 2026, 2026, 2027, 2027])  # "archive" sits in 2026
+        self.assertEqual(src.year_hint("nope"), None)
+
+    def test_reads_tab_values_per_spreadsheet(self):
+        d = drive(values={("oct27", "Budget"): [["Day", "Amount", "Vendor"], ["5", "9.00", "Cafe"]],
+                          ("oct26", "Budget"): [["Day", "Amount", "Vendor"], [5, 12.5, "Deli"]]})
+        src = sh.GoogleDriveFolderSource(FOLDER, session=d)
+        out = src.read_tabs(["October - Budget", "October 2027 - Budget"])  # lists first if needed
+        self.assertEqual(out["October - Budget"][1], ["5", "12.5", "Deli"])
+        self.assertEqual(out["October 2027 - Budget"][1][2], "Cafe")
+
+    def test_sync_uses_the_folder_year(self):
+        d = drive(values={("jan27", "Budget"): [["Day", "Amount", "Vendor"], ["3", "4.00", "Bakery"]]})
+        r = sh.sync_sheet(sh.GoogleDriveFolderSource(FOLDER, session=d), self.store, self.cfg)
+        jan = [x for x in r.results if x.tab == "January - Budget"]
+        self.assertEqual(self.store.sheet_tab("January - Budget")["year"], 2027)  # default_year is ignored here
+        self.assertEqual(jan[0].entries, 1)
+
+    def test_api_not_enabled_and_access_errors_are_actionable(self):
+        body = {"error": {"message": "Google Drive API has not been used in project 1 before or it is disabled.",
+                          "details": [{"reason": "SERVICE_DISABLED"}]}}
+        with self.assertRaisesRegex(sh.SourceError, "The Google Drive API isn't enabled"):
+            sh.GoogleDriveFolderSource(FOLDER, session=drive(fail=(403, body))).list_tabs()
+        with self.assertRaisesRegex(sh.SourceError, "Share the folder with"):
+            sh.GoogleDriveFolderSource(FOLDER, session=drive(fail=(403, {"error": {"message": "nope"}}))).list_tabs()
+        with self.assertRaisesRegex(sh.SourceError, "Check folder in config.toml"):
+            sh.GoogleDriveFolderSource(FOLDER, session=drive(fail=(404, {}))).list_tabs()
+
+    def test_scope_is_read_only(self):
+        self.assertTrue(sh.DRIVE_SCOPE.endswith("drive.readonly"))
+
+    def test_config(self):
+        c = parse_sheet_config({"source": "google", "folder": f"https://drive.google.com/drive/u/0/folders/{FOLDER}",
+                                "credentials_file": "~/k.json"})
+        self.assertEqual((c.folder_id, c.spreadsheet_id), (FOLDER, None))
+        self.assertIsInstance(sh.build_source(c), sh.GoogleDriveFolderSource)
+        for bad in ({"source": "google", "credentials_file": "~/k.json"},
+                    {"source": "google", "folder": FOLDER, "spreadsheet_id": SID, "credentials_file": "~/k.json"},
+                    {"source": "google", "folder": "x", "credentials_file": "~/k.json"}):
+            with self.assertRaises(ConfigError):
+                parse_sheet_config(bad)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExcelInDrive(SyncBase):
+    """Excel files kept in a Drive folder are downloaded (read-only) and read with openpyxl."""
+
+    @staticmethod
+    def workbook_bytes():
+        import io
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Budget"
+        acct = '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)'
+        ws.append(["Date", "Cost", "Merchant", "Category", "Payment"])
+        ws.append(["Monthly", 412.36, "Chase", "Loan", None])
+        ws.append([7, 0, "Employer", "Salary", 3250.25])
+        ws.append([9, 12.3399999, "Cafe", "Food", None])
+        ws.append(["NOTES", "Pulled $500 from savings", None, None, None])
+        for row in ws.iter_rows(min_row=2, min_col=2, max_col=2):
+            row[0].number_format = acct
+        ws.append([])
+        wb.create_sheet("Chart data")
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def test_excel_workbooks_in_year_folders(self):
+        F, X = sh.FOLDER_MIME, sh.XLSX_MIME
+        d = FakeDrive({FOLDER: [("y", "2026", F)], "y": [("julx", "July.xlsx", X), ("tpl", "Template.xlsx", X)]},
+                      sheets={})
+        data = self.workbook_bytes()
+        real_get = d.get
+
+        def get(url, params=None, timeout=None):
+            if params and params.get("alt") == "media":
+                d.calls.append((url, params))
+                r = FakeResp(200, {})
+                r.content = data
+                return r
+            return real_get(url, params, timeout)
+        d.get = get
+        src = sh.GoogleDriveFolderSource(FOLDER, session=d)
+        self.assertEqual(src.list_tabs(), ["July - Budget", "July - Chart data", "Template - Budget", "Template - Chart data"])
+        rows = src.read_tabs(["July - Budget"])["July - Budget"]
+        self.assertEqual(rows[1], ["Monthly", "412.36", "Chase", "Loan"])
+        self.assertEqual(rows[2], ["7", "-", "Employer", "Salary", "3250.25"])  # the accounting zero shows as "-"
+        self.assertEqual(rows[3][:2], ["9", "12.34"])
+        self.assertEqual(len(rows), 5)  # trailing empty row dropped
+        downloads = [c for c in d.calls if c[1] and c[1].get("alt") == "media"]
+        self.assertEqual(len(downloads), 2)  # each workbook downloaded once, then reused
+        r = sh.sync_sheet(src, self.store, self.cfg)
+        july = [x for x in r.results if x.tab == "July - Budget"][0]
+        self.assertEqual((july.entries, july.errors), (3, 0))
+        self.assertIn("Template - Budget", r.ignored_tabs)
+        amounts = sorted(e["amount_cents"] for e in self.store.sheet_entries("July - Budget"))
+        self.assertEqual(amounts, [-41236, -1234, 325025])

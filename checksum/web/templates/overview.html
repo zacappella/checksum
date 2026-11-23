@@ -5,6 +5,9 @@
   <div><p class="eyebrow">Household finances</p><h1>Overview</h1></div>
 </div>
 
+{% if auto_synced %}<p class="banner ok" role="status"><strong>Spending log synced just now.</strong>
+  {{ auto_synced.results | length }} tab(s) checked{% if auto_synced.results | selectattr("status", "equalto", "synced") | list %}, {{ auto_synced.results | selectattr("status", "equalto", "synced") | list | length }} updated{% endif %}.</p>{% endif %}
+
 <div class="stats">
   <div><strong>{{ tiles.accounts }}</strong><span>accounts</span></div>
   <div><strong>{{ tiles.statements }}</strong><span>statements imported</span></div>

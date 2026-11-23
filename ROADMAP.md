@@ -56,13 +56,15 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
   - Insights: fees (annual fee vs card usage, wire/late/interest), price rises (+1% to +50%), category spikes (informational), frequent small purchases, smaller recurring charges, uncategorized spending; Doesn't apply / Not now (30 days); what-if calculator; count on the Overview;
   - charts are server-drawn SVG (no JS: see D1), themed via CSS variables, with SVG tooltips.
 - [x] **Recurring charges you can name** (Trends > Recurring charges): streams split by amount (a servicer with two loans = two streams), steady month to month (within 3%, an occasional price change allowed), linked to the spending-log row they match ("Lender · Loan · Monthly"), usual day, last/next charge, "stopped?" flag. Names (`recurring_names`: merchant + usual amount, survives changes within 15%) show everywhere the charge appears.
-- Tests: 310.
+- [x] **Live Google sync from a Drive folder** (`folder = ...` in config.toml): year sub-folders, native Google Sheets *and* Excel files kept in Drive (downloaded read-only, read with openpyxl; cells rendered as displayed, accounting zero = "-"); year from the folder name; tab names stay "<spreadsheet> - <tab>" so data and decisions carry over from CSV; read-only scopes (drive.readonly, spreadsheets.readonly). Needs the Sheets **and** Drive APIs enabled and the folder shared with the service account. First real sync 2026-11-23: June-November, 636 entries, 0 errors; Sep/Oct identical to the CSVs.
+- [x] **Auto-sync**: opening the Overview re-syncs a Google spending log older than 6 hours (failures recorded and shown, not retried every load).
+- Tests: 320.
 
 ### Next up (suggested order)
 - [ ] Category taxonomy + sheet-label mapping + cleanup queue (labels include free text like "Mom's Birthday").
 - [ ] Import the partner's accounts (a card and a bank): decided 2026-11-23 that they're visible to both partners; waiting on the user to download the statements. Until then their sheet rows show as "only in the sheet" (mark them Other account).
 - [ ] Missing statements found by the continuity check: airline card June and August 2026.
-- [ ] Lower priority: first live Google sync (CSV works); CSV/QFX importer; OCR for scanned PDFs; optional Teller adapter.
+- [ ] Lower priority: CSV/QFX importer; OCR for scanned PDFs; optional Teller adapter (bank APIs judged not workable for the real institutions for free: statements stay manual downloads, auto-imported by content so file names don't matter).
 
 ### Reconciler design (agreed and built 2026-11-23)
 - Per spending-log month: match each sheet row to one bank/card transaction across all imported accounts (pooled: the sheet has no account column). Same sign, exact amount; date window: bank date from 2 days before to 6 days after the sheet date; `Monthly` rows match anywhere in the month (+/- 5 days). Optimal, not first-come: within an amount, assign in date order.
