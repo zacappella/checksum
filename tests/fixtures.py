@@ -34,7 +34,7 @@ def render_pages(pages: list[list[str]], path: str) -> None:
 
 
 def credit_union_pages(checking_closing="2,809.75", share_pages_marker="Page Number: Regular"):
-    """Example FCU (checksum/institutions/example_credit_union.py): card pages, a notices page, share pages."""
+    """Example FCU (tests/example_institutions/example_credit_union.py): card pages, a notices page, share pages."""
     return [
         ["EXAMPLE FCU VISA Page 1",
          "Statement Closing Date 03/31/26",

@@ -1,8 +1,8 @@
 """Synthetic credit-card layout: no year on dates, period spans Dec->Jan, payments printed negative."""
 import re
 
-from ..generic import Section, StatementConfig
-from ..models import AccountKind
+from checksum.generic import Section, StatementConfig
+from checksum.models import AccountKind
 
 I = re.I
 CONFIG = StatementConfig(

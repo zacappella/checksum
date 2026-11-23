@@ -36,7 +36,7 @@ header line (`segment`); a module can define `CONFIGS = [...]` for the separate 
 and imported on its own: the web UI gives each its own Import button (preselecting the account whose last-4 equals
 the printed sub-account id), and the CLI takes `--account KEY=ACCOUNT` per account
 (`import july.pdf --account 0004=Checking`). If a page that lists transactions is read by no config, the PDF is
-rejected rather than silently dropping accounts. See `checksum/institutions/example_credit_union.py`.
+rejected rather than silently dropping accounts. See `tests/example_institutions/example_credit_union.py`.
 
 ## New institutions: `suggest`
 `suggest` drafts an institution config from a statement and uses the statement's own arithmetic as an oracle: it
@@ -84,7 +84,7 @@ The key can only read what you shared with it, and Checksum requests the read-on
 
 ## Adding an institution by hand
 1. `parse --dump-text` on a statement; redact into a synthetic fixture (never commit real statements).
-2. Copy `institutions/acme_checking.py` to `institutions/local_<name>.py` and adjust regexes/sections/sign conventions.
+2. Copy `tests/example_institutions/acme_checking.py` to `checksum/institutions/local_<name>.py` (change its `from checksum.` imports to `from ..`) and adjust regexes/sections/sign conventions.
 3. Run `parse`. Add `skip` patterns for totals/footers until warnings are clean, and let the balance check judge.
 
 ## Setup

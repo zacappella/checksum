@@ -3,8 +3,8 @@ closing date and cycle length); the share statement lists each account under a "
 Beginning/Ending Balance, signed amounts and a running balance. Shows CONFIGS, `pages` and `segment`."""
 import re
 
-from ..generic import Section, StatementConfig
-from ..models import AccountKind
+from checksum.generic import Section, StatementConfig
+from checksum.models import AccountKind
 
 M = r"-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}"
 DETECT = re.compile(r"EXAMPLE FCU")

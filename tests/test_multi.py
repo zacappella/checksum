@@ -14,7 +14,7 @@ from checksum import parse_pdf, parse_pdf_all, validate
 from checksum.cli import main as cli_main
 from checksum.generic import Section, StatementConfig, find_period, parse_lines
 from checksum.institutions import ALL_CONFIGS
-from checksum.institutions import example_credit_union as cu
+from tests.example_institutions import example_credit_union as cu
 from checksum.models import AccountKind, ParseError
 from checksum.registry import detect_configs, parse_all
 from tests.fixtures import credit_union_pages, render_pages
