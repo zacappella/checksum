@@ -57,3 +57,20 @@ sensitive file types, credential files, private keys, API tokens, and Luhn-valid
 produce a snapshot if it finds any (findings never print the secret). Snapshots are named `snap-<repo>-<sha>.tar.gz`
 so they can never match `apply_drop.py`'s `checksum*` auto-discovery. Full loop:
 `prompt-prep` -> upload + paste prompt -> receive patch -> `apply_drop` -> `git diff` -> tests -> commit.
+
+## Checking for drift (`scripts/integrity.py`)
+Detects when your repo and Claude's copy have diverged (patch not applied, applied twice, local edits).
+Both sides fingerprint the project with this same script; equal digests mean identical content.
+
+    python3 scripts/integrity.py manifest             # compact manifest (paste it to Claude, or | pbcopy)
+    python3 scripts/integrity.py verify 3f2a9c1b7d4e  # does this tree match a digest Claude gave you?
+    python3 scripts/integrity.py compare mine.txt .   # which files differ? (dir, tarball, manifest file, or - for stdin)
+    # options: --head (committed state instead of working tree)  --untracked
+
+In a git repo it fingerprints tracked files as they are in the working tree, so uncommitted edits count as drift.
+`git add -A` after applying a patch that adds files, or verification will report them missing. A pasted manifest
+re-verifies its own digest, so a truncated paste is caught. This detects accidental drift, not tampering.
+
+Typical loop: `prompt-prep` embeds the snapshot's digest in the prompt (Claude verifies the snapshot on arrival) ->
+Claude returns a patch plus the expected digest -> `apply_drop` -> `git add -A` -> `integrity verify <digest>` ->
+tests -> commit. If verify fails, paste `integrity manifest` into the chat to see exactly which files differ.

@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import re
 import subprocess
 import sys
 import tarfile
@@ -184,6 +185,31 @@ class TestSafetyChecks(Base):
                 subprocess.run(["git", "init", "-q"], cwd=d, check=True)
                 self.assertEqual(pp.main(["--repo", d, "--out", str(self.out)]), 1)
                 self.assertIn("no commits", err.getvalue())
+
+
+class TestIntegrityDigest(Base):
+    def add_integrity_script(self):
+        src = Path(__file__).resolve().parent.parent / "scripts" / "integrity.py"
+        self.write("scripts/integrity.py", src.read_text())
+        self.commit("add integrity")
+
+    def test_no_digest_when_repo_lacks_integrity_script(self):
+        _, out, _ = self.run_main()
+        self.assertNotIn("integrity.py", out)
+
+    def test_prompt_carries_digest_that_verifies_against_extracted_snapshot(self):
+        self.add_integrity_script()
+        code, out, err = self.run_main()
+        self.assertEqual(code, 0, err)
+        digest = re.search(r"integrity.py verify ([0-9a-f]{12}) \.", out).group(1)
+        self.assertIn(f"Snapshot integrity digest: {digest}", out)
+        self.assertIn("integrity.py manifest", out)     # end-of-session instruction
+        extracted = self.out.parent / "extracted"
+        extracted.mkdir()
+        subprocess.run(["tar", "xzf", str(self.out / self.snaps()[0]), "-C", str(extracted)], check=True)
+        integ = pp.load_integrity()
+        self.assertEqual(integ.from_dir(extracted).digest, digest)      # what Claude's sandbox will compute
+        self.assertEqual(integ.from_dir(self.repo).digest, digest)      # what your clean repo computes
 
 
 class TestPrune(Base):

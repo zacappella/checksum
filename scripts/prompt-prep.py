@@ -21,6 +21,7 @@ Standard library only. Exit codes: 0 ok, 1 refused/failed.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
 import shutil
 import subprocess
@@ -172,7 +173,20 @@ def next_tasks(repo: Path) -> list[str]:
     return tasks
 
 
-def build_prompt(repo: Path, info: dict, task: str | None, wip_name: str | None, has_roadmap: bool) -> str:
+def load_integrity():
+    """scripts/integrity.py as a module, or None if this checkout doesn't have it yet."""
+    p = Path(__file__).resolve().with_name("integrity.py")
+    if not p.exists():
+        return None
+    spec = importlib.util.spec_from_file_location("integrity", p)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["integrity"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_prompt(repo: Path, info: dict, task: str | None, wip_name: str | None, has_roadmap: bool,
+                 digest: str | None = None) -> str:
     if task:
         task_line = task
     else:
@@ -181,10 +195,13 @@ def build_prompt(repo: Path, info: dict, task: str | None, wip_name: str | None,
             f"{open_tasks[0]} (first unblocked item under 'Next up' in ROADMAP.md; tell me if you'd choose differently)"
             if open_tasks else "Read ROADMAP.md and propose the best next step."
         )
-    steps = [
-        f"Extract the attached snapshot and read {'ROADMAP.md and README.md' if has_roadmap else 'README.md'} first.",
-        f"Task: {task_line}",
-    ]
+    read_what = "ROADMAP.md and README.md" if has_roadmap else "README.md"
+    if digest:
+        first = (f"Extract the attached snapshot and, from its root, run `python3 scripts/integrity.py verify {digest} .`. "
+                 f"It must print OK; if it doesn't, stop and tell me. Then read {read_what}.")
+    else:
+        first = f"Extract the attached snapshot and read {read_what} first."
+    steps = [first, f"Task: {task_line}"]
     if wip_name:
         steps.append(f"I also attached {wip_name}: uncommitted changes on top of that commit. Apply it first.")
     steps += [
@@ -193,6 +210,9 @@ def build_prompt(repo: Path, info: dict, task: str | None, wip_name: str | None,
         "scripts/apply_drop.py), including updates to ROADMAP.md.",
         "If you need real statement layouts, tell me what to run locally and what to redact.",
     ]
+    if digest:
+        steps.append("When done, `git add -A` in your final tree, run `python3 scripts/integrity.py manifest`, and tell me its "
+                     "digest, so I can confirm with `python3 scripts/integrity.py verify <digest>` after applying your patch.")
     body = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
     recent = "\n".join(f"  {r}" for r in info["recent"])
     where = f" on {info['branch']}" if info["branch"] != "HEAD" else ""  # "HEAD" means detached
@@ -269,17 +289,22 @@ def main(argv: list[str] | None = None) -> int:
                 nfiles = len(names)
             has_roadmap = "ROADMAP.md" in names
             size = staged.stat().st_size
+            digest = None
+            if "scripts/integrity.py" in names and (integ := load_integrity()):
+                digest = integ.from_tar(staged).digest
             if not a.dry_run:
                 shutil.move(str(staged), snap)
                 if diff:
                     wip.write_bytes(diff)
 
-        prompt = build_prompt(repo, info, a.task, wip.name if (a.wip and tracked) else None, has_roadmap)
+        prompt = build_prompt(repo, info, a.task, wip.name if (a.wip and tracked) else None, has_roadmap, digest)
 
         verb = "Would create" if a.dry_run else "Created"
         print(f"{verb}: {snap}  ({nfiles} files, {human(size)})")
         if a.wip and tracked:
             print(f"{verb}: {wip}  ({len(tracked)} changed tracked file(s))")
+        if digest:
+            print(f"Snapshot integrity digest: {digest}")
         print(f"Checks passed: tracked files only, no sensitive names/keys/tokens/card numbers"
               + (f" ({len(findings)} finding(s) overridden)" if findings else ""))
         if not has_roadmap:

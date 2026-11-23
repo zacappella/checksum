@@ -36,6 +36,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 
 - [x] `scripts/apply_drop.py`: applies downloaded tarballs/patches safely and deletes them on success (18 tests).
 - [x] `scripts/prompt-prep.py`: safe repo snapshot + secret/card scan + ready-to-paste session prompt (15 tests).
+- [x] `scripts/integrity.py`: manifest/verify/compare drift checker; digest embedded in prompt-prep's prompt (22 tests).
 
 ### Next up (suggested order)
 - [ ] Real institution configs (blocked: need redacted `--dump-text` output per institution)
@@ -50,7 +51,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [ ] Optional: OCR (Tesseract) for scanned PDFs; local LLM fallback parsing
 
 ## Working agreement
-- Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; the user runs `python3 scripts/apply_drop.py`, reviews `git diff`, runs tests, commits.
+- Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; Claude states the expected integrity digest of the final tree; the user runs `python3 scripts/apply_drop.py`, `git add -A`, `python3 scripts/integrity.py verify <digest>`, reviews `git diff`, runs tests, commits. On a failed verify, paste `integrity.py manifest` into the chat for a file-level diff.
 - Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
 
 ## Open questions
@@ -60,6 +61,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 4. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
 
 ## Session log
+- 2026-11-22 (latest): Added `scripts/integrity.py` (drift checker) and wired its digest into prompt-prep.
 - 2026-11-22 (later still): Added `scripts/prompt-prep.py` + tests (snapshot, secret/card scan, prompt generation).
 - 2026-11-22 (later): Added `scripts/apply_drop.py` + tests for the download->apply->delete workflow; moved to patch-based delivery.
 - 2026-11-22: Name chosen: **Checksum** (package renamed from `finparse`; added pyproject.toml and .gitignore for the initial commit). Requirements discovery; architecture agreed; built and tested PDF parser with balance validation; documented free-only constraint; created this roadmap.
