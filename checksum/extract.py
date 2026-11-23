@@ -15,7 +15,8 @@ def sha256_file(path: str | Path) -> str:
 
 def extract_lines(path: str | Path) -> list[Line]:
     out: list[Line] = []
-    with pdfplumber.open(str(path)) as pdf:
+    # We own the file handle so it is closed even when pdfplumber fails partway through a corrupt PDF.
+    with open(path, "rb") as fh, pdfplumber.open(fh) as pdf:
         for pno, page in enumerate(pdf.pages, 1):
             for i, line in enumerate((page.extract_text() or "").splitlines(), 1):
                 line = line.strip()

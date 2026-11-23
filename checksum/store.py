@@ -1,0 +1,361 @@
+"""SQLite storage (stdlib only). Single local user; the database lives outside the repo with 0600 permissions.
+
+Bank side:  accounts -> statements -> bank_txns         (only statements whose balances tie out can be imported)
+Sheet side: sheet_tabs -> sheet_entries / sheet_problems (replaced wholesale on each sync of a tab)
+Kept as separate tables on purpose: the reconciler will link them, never merge them.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sqlite3
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from .dedupe import row_hashes
+from .models import ParsedStatement, SheetEntry, SheetProblem
+from .paths import ensure_private_dir
+from .validate import validate
+
+KINDS = ("bank", "card")
+OWNERS = ("me", "partner", "joint")
+CONTIGUOUS_MAX_DAYS = 4  # statements closer than this are "consecutive" (billing cycles drift a little)
+
+MIGRATIONS = ["""
+CREATE TABLE accounts (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  institution TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('bank','card')),
+  owner TEXT NOT NULL CHECK (owner IN ('me','partner','joint')),
+  last4 TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE statements (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id),
+  source_sha256 TEXT NOT NULL,
+  period_start TEXT NOT NULL,
+  period_end TEXT NOT NULL,
+  opening_cents INTEGER NOT NULL,
+  closing_cents INTEGER NOT NULL,
+  txn_count INTEGER NOT NULL,
+  imported_at TEXT NOT NULL,
+  UNIQUE (account_id, period_start, period_end)
+);
+CREATE TABLE bank_txns (
+  id INTEGER PRIMARY KEY,
+  account_id INTEGER NOT NULL REFERENCES accounts(id),
+  statement_id INTEGER NOT NULL REFERENCES statements(id) ON DELETE CASCADE,
+  posted TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  row_hash TEXT NOT NULL,
+  UNIQUE (account_id, row_hash)
+);
+CREATE INDEX idx_bank_txns_posted ON bank_txns (posted);
+CREATE INDEX idx_bank_txns_statement ON bank_txns (statement_id);
+CREATE TABLE sheet_tabs (
+  tab TEXT PRIMARY KEY,
+  year INTEGER NOT NULL,
+  month INTEGER NOT NULL,
+  rows_read INTEGER NOT NULL,
+  entries INTEGER NOT NULL,
+  errors INTEGER NOT NULL,
+  warnings INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+CREATE TABLE sheet_entries (
+  id INTEGER PRIMARY KEY,
+  tab TEXT NOT NULL REFERENCES sheet_tabs(tab) ON DELETE CASCADE,
+  row_number INTEGER NOT NULL,
+  entry_date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  vendor TEXT NOT NULL,
+  category TEXT,
+  notes TEXT,
+  raw TEXT NOT NULL,
+  row_hash TEXT NOT NULL,
+  UNIQUE (tab, row_number)
+);
+CREATE INDEX idx_sheet_entries_date ON sheet_entries (entry_date);
+CREATE TABLE sheet_problems (
+  id INTEGER PRIMARY KEY,
+  tab TEXT NOT NULL REFERENCES sheet_tabs(tab) ON DELETE CASCADE,
+  row_number INTEGER NOT NULL,
+  severity TEXT NOT NULL CHECK (severity IN ('error','warning')),
+  message TEXT NOT NULL,
+  raw TEXT NOT NULL
+);
+CREATE TABLE sheet_syncs (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  summary TEXT NOT NULL
+);
+"""]
+
+
+class StoreError(Exception):
+    pass
+
+
+class ImportRejected(StoreError):
+    """The statement's balances don't tie out (or it doesn't fit the account); nothing was stored."""
+
+
+class AlreadyImported(StoreError):
+    def __init__(self, statement_id: int, message: str):
+        super().__init__(message)
+        self.statement_id = statement_id
+
+
+@dataclass(frozen=True)
+class Account:
+    id: int
+    name: str
+    institution: str
+    kind: str
+    owner: str
+    last4: str | None
+    created_at: str
+
+
+@dataclass
+class ImportResult:
+    statement_id: int
+    new: int
+    duplicates: int
+    warnings: list[str] = field(default_factory=list)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _account(r: sqlite3.Row) -> Account:
+    return Account(r["id"], r["name"], r["institution"], r["kind"], r["owner"], r["last4"], r["created_at"])
+
+
+class Store:
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        memory = self.path == ":memory:"
+        if not memory:
+            ensure_private_dir(Path(self.path).parent)
+        self.conn = sqlite3.connect(self.path, timeout=10)
+        self.conn.row_factory = sqlite3.Row
+        try:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            self._migrate()
+        except BaseException:
+            self.conn.close()  # don't leak the connection when the database can't be used
+            raise
+        if not memory:
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _migrate(self) -> None:
+        v = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if v > len(MIGRATIONS):
+            raise StoreError(f"database schema v{v} is newer than this version of Checksum understands")
+        for i in range(v, len(MIGRATIONS)):
+            self.conn.executescript(f"BEGIN;\n{MIGRATIONS[i]}\nPRAGMA user_version = {i + 1};\nCOMMIT;")
+
+    @property
+    def schema_version(self) -> int:
+        return self.conn.execute("PRAGMA user_version").fetchone()[0]
+
+    # ---------- accounts ----------
+
+    def create_account(self, name: str, institution: str, kind: str, owner: str, last4: str | None = None) -> Account:
+        name = (name or "").strip()
+        if not 1 <= len(name) <= 60:
+            raise StoreError("Account name must be 1-60 characters.")
+        if kind not in KINDS:
+            raise StoreError(f"Account kind must be one of {KINDS}.")
+        if owner not in OWNERS:
+            raise StoreError(f"Owner must be one of {OWNERS}.")
+        if last4 is not None and not re.fullmatch(r"\d{4}", last4):
+            raise StoreError("last4 must be exactly four digits (never store a full account number).")
+        try:
+            with self.conn:
+                cur = self.conn.execute(
+                    "INSERT INTO accounts (name, institution, kind, owner, last4, created_at) VALUES (?,?,?,?,?,?)",
+                    (name, institution, kind, owner, last4, _now()))
+        except sqlite3.IntegrityError:
+            raise StoreError(f"An account named {name!r} already exists.")
+        return self.account(cur.lastrowid)
+
+    def account(self, account_id: int) -> Account | None:
+        r = self.conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        return _account(r) if r else None
+
+    def find_account(self, name_or_id: str) -> Account | None:
+        if str(name_or_id).isdigit():
+            a = self.account(int(name_or_id))
+            if a:
+                return a
+        r = self.conn.execute("SELECT * FROM accounts WHERE name = ?", (str(name_or_id),)).fetchone()
+        return _account(r) if r else None
+
+    def accounts(self) -> list[Account]:
+        return [_account(r) for r in self.conn.execute("SELECT * FROM accounts ORDER BY name COLLATE NOCASE")]
+
+    def account_stats(self) -> dict[int, dict]:
+        rows = self.conn.execute("""
+            SELECT a.id, COUNT(DISTINCT s.id) AS statements,
+                   (SELECT COUNT(*) FROM bank_txns t WHERE t.account_id = a.id) AS txns,
+                   MIN(s.period_start) AS first, MAX(s.period_end) AS last
+            FROM accounts a LEFT JOIN statements s ON s.account_id = a.id GROUP BY a.id""")
+        return {r["id"]: dict(r) for r in rows}
+
+    # ---------- statements ----------
+
+    def import_statement(self, account_id: int, stmt: ParsedStatement, *, replace: bool = False) -> ImportResult:
+        report = validate(stmt)
+        if not report.ok:  # enforced here, not just in the UI: unverified data never enters the database
+            raise ImportRejected("Statement does not tie out: " + "; ".join(report.problems))
+        acct = self.account(account_id)
+        if acct is None:
+            raise StoreError("No such account.")
+        if acct.kind != stmt.kind.value:
+            raise ImportRejected(f"{acct.name!r} is a {acct.kind} account but this statement is a {stmt.kind.value} statement.")
+
+        start, end = stmt.period_start.isoformat(), stmt.period_end.isoformat()
+        existing = self.conn.execute(
+            "SELECT id FROM statements WHERE account_id=? AND period_start=? AND period_end=?",
+            (account_id, start, end)).fetchone()
+        if existing and not replace:
+            raise AlreadyImported(existing["id"], f"This period ({start} to {end}) is already imported for {acct.name!r}.")
+
+        hashes = row_hashes(str(account_id), stmt.transactions)
+        with self.conn:  # one transaction: all or nothing
+            if existing:
+                self.conn.execute("DELETE FROM statements WHERE id = ?", (existing["id"],))
+            sid = self.conn.execute(
+                """INSERT INTO statements (account_id, source_sha256, period_start, period_end, opening_cents,
+                   closing_cents, txn_count, imported_at) VALUES (?,?,?,?,?,?,?,?)""",
+                (account_id, stmt.source_sha256, start, end, stmt.opening_cents, stmt.closing_cents,
+                 len(stmt.transactions), _now())).lastrowid
+            new = 0
+            for t, h in zip(stmt.transactions, hashes):
+                cur = self.conn.execute(
+                    """INSERT INTO bank_txns (account_id, statement_id, posted, amount_cents, description, row_hash)
+                       VALUES (?,?,?,?,?,?) ON CONFLICT (account_id, row_hash) DO NOTHING""",
+                    (account_id, sid, t.posted.isoformat(), t.amount_cents, t.description, h))
+                new += cur.rowcount
+        warnings = self._continuity(account_id, sid, stmt)
+        dupes = len(stmt.transactions) - new
+        if dupes:
+            warnings.append(f"{dupes} transaction(s) were already imported from another statement (overlapping periods); "
+                            "they were not duplicated.")
+        return ImportResult(sid, new, dupes, warnings)
+
+    def _continuity(self, account_id: int, sid: int, stmt: ParsedStatement) -> list[str]:
+        """Compare with neighbouring statements of the same account: gaps, overlaps, balance hand-offs."""
+        start, end = stmt.period_start, stmt.period_end
+        warns = []
+        prev = self.conn.execute(
+            "SELECT * FROM statements WHERE account_id=? AND id<>? AND period_end < ? ORDER BY period_end DESC LIMIT 1",
+            (account_id, sid, start.isoformat())).fetchone()
+        nxt = self.conn.execute(
+            "SELECT * FROM statements WHERE account_id=? AND id<>? AND period_start > ? ORDER BY period_start LIMIT 1",
+            (account_id, sid, end.isoformat())).fetchone()
+        overlap = self.conn.execute(
+            "SELECT * FROM statements WHERE account_id=? AND id<>? AND period_start <= ? AND period_end >= ?",
+            (account_id, sid, end.isoformat(), start.isoformat())).fetchall()
+        for o in overlap:
+            warns.append(f"Overlaps the already-imported statement for {o['period_start']} to {o['period_end']}.")
+        if prev:
+            gap = (start - date.fromisoformat(prev["period_end"])).days
+            if gap > CONTIGUOUS_MAX_DAYS:
+                warns.append(f"No statement covers {prev['period_end']} to {start.isoformat()}: a statement may be missing.")
+            elif prev["closing_cents"] != stmt.opening_cents:
+                warns.append(f"Opening balance {stmt.opening_cents/100:,.2f} differs from the previous statement's closing "
+                             f"balance {prev['closing_cents']/100:,.2f}.")
+        if nxt:
+            gap = (date.fromisoformat(nxt["period_start"]) - end).days
+            if gap > CONTIGUOUS_MAX_DAYS:
+                warns.append(f"No statement covers {end.isoformat()} to {nxt['period_start']}: a statement may be missing.")
+            elif nxt["opening_cents"] != stmt.closing_cents:
+                warns.append(f"Closing balance {stmt.closing_cents/100:,.2f} differs from the next statement's opening "
+                             f"balance {nxt['opening_cents']/100:,.2f}.")
+        return warns
+
+    def statements(self, account_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM statements WHERE account_id=? ORDER BY period_start DESC",
+                                 (account_id,)).fetchall()
+
+    def statement(self, statement_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM statements WHERE id=?", (statement_id,)).fetchone()
+
+    def transactions(self, statement_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM bank_txns WHERE statement_id=? ORDER BY posted, id",
+                                 (statement_id,)).fetchall()
+
+    def delete_statement(self, statement_id: int) -> bool:
+        with self.conn:
+            return self.conn.execute("DELETE FROM statements WHERE id=?", (statement_id,)).rowcount > 0
+
+    # ---------- spending-log (sheet) side ----------
+
+    def tab_content_hash(self, tab: str) -> str | None:
+        r = self.conn.execute("SELECT content_hash FROM sheet_tabs WHERE tab=?", (tab,)).fetchone()
+        return r["content_hash"] if r else None
+
+    def replace_sheet_tab(self, tab: str, year: int, month: int, rows_read: int, entries: list[SheetEntry],
+                          problems: list[SheetProblem], content_hash: str) -> None:
+        errors = sum(p.severity == "error" for p in problems)
+        with self.conn:
+            self.conn.execute("DELETE FROM sheet_tabs WHERE tab=?", (tab,))  # cascades entries + problems
+            self.conn.execute(
+                "INSERT INTO sheet_tabs (tab, year, month, rows_read, entries, errors, warnings, content_hash, synced_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                (tab, year, month, rows_read, len(entries), errors, len(problems) - errors, content_hash, _now()))
+            self.conn.executemany(
+                "INSERT INTO sheet_entries (tab,row_number,entry_date,amount_cents,vendor,category,notes,raw,row_hash) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                [(tab, e.row_number, e.entry_date.isoformat(), e.amount_cents, e.vendor, e.category, e.notes,
+                  json.dumps(e.raw), e.row_hash) for e in entries])
+            self.conn.executemany(
+                "INSERT INTO sheet_problems (tab,row_number,severity,message,raw) VALUES (?,?,?,?,?)",
+                [(tab, p.row_number, p.severity, p.message, json.dumps(p.raw)) for p in problems])
+
+    def sheet_tabs(self) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM sheet_tabs ORDER BY year DESC, month DESC, tab").fetchall()
+
+    def sheet_tab(self, tab: str) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM sheet_tabs WHERE tab=?", (tab,)).fetchone()
+
+    def sheet_entries(self, tab: str) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM sheet_entries WHERE tab=? ORDER BY row_number", (tab,)).fetchall()
+
+    def sheet_problems(self, tab: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
+        q, args = "SELECT * FROM sheet_problems", []
+        if tab is not None:
+            q, args = q + " WHERE tab=?", [tab]
+        return self.conn.execute(q + " ORDER BY severity, tab, row_number LIMIT ?", (*args, limit)).fetchall()
+
+    def record_sync(self, source: str, ok: bool, summary: dict) -> None:
+        with self.conn:
+            self.conn.execute("INSERT INTO sheet_syncs (source, finished_at, ok, summary) VALUES (?,?,?,?)",
+                              (source, _now(), int(ok), json.dumps(summary)))
+
+    def last_sync(self) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM sheet_syncs ORDER BY id DESC LIMIT 1").fetchone()

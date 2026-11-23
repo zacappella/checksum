@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Statement &middot; Checksum{% endblock %}
+{% block main %}
+<h1>{{ account.name }}: {{ s.period_start }} to {{ s.period_end }}</h1>
+<dl class="summary">
+  <dt>Opening balance</dt><dd>{{ s.opening_cents | money }}</dd>
+  <dt>Closing balance</dt><dd>{{ s.closing_cents | money }}</dd>
+  <dt>Transactions</dt><dd>{{ s.txn_count }} parsed, {{ txns | length }} stored{% if txns | length != s.txn_count %} (the rest were already stored from an overlapping statement){% endif %}</dd>
+  <dt>Imported</dt><dd>{{ s.imported_at }}</dd>
+</dl>
+<table class="txns">
+  <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead>
+  <tbody>{% for t in txns %}<tr><td>{{ t.posted }}</td><td>{{ t.description }}</td><td class="num {{ 'in' if t.amount_cents > 0 else 'out' }}">{{ t.amount_cents | flow }}</td></tr>{% endfor %}</tbody>
+</table>
+<form method="post" action="{{ url_for('statement_delete', statement_id=s.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <button type="submit" class="danger">Delete this statement</button>
+  <span class="muted">Removes it and the transactions it contributed. You can import it again later.</span>
+</form>
+<p><a href="{{ url_for('account_detail', account_id=account.id) }}">&larr; {{ account.name }}</a></p>
+{% endblock %}

@@ -19,7 +19,11 @@ class Base(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.tmp = t.name
-        self.app = create_app(TOKEN)
+        env = mock.patch.dict(os.environ, {"CHECKSUM_HOME": os.path.join(self.tmp, "home")})  # never touch real data
+        env.start()
+        self.addCleanup(env.stop)
+        self.db = os.path.join(self.tmp, "test.db")
+        self.app = create_app(TOKEN, db_path=self.db)
         self.client = self.app.test_client()
 
     def login(self, client=None):
@@ -31,7 +35,8 @@ class Base(unittest.TestCase):
     def pdf(self, lines, name="s.pdf") -> bytes:
         path = os.path.join(self.tmp, name)
         render(lines, path)
-        return open(path, "rb").read()
+        with open(path, "rb") as f:
+            return f.read()
 
     def upload(self, data: bytes, filename="stmt.pdf", csrf=None, client=None, **kw):
         c = client or self.client
@@ -63,7 +68,8 @@ class TestAccessControl(Base):
     def test_static_is_also_gated(self):
         self.assertEqual(self.client.get("/static/style.css").status_code, 403)
         self.login()
-        self.assertEqual(self.client.get("/static/style.css").status_code, 200)
+        with self.client.get("/static/style.css") as r:
+            self.assertEqual(r.status_code, 200)
 
     def test_host_allow_list(self):
         self.login()
@@ -113,7 +119,7 @@ class TestHeaders(Base):
         self.assertEqual(h["Cache-Control"], "no-store")
         self.assertEqual(h["X-Content-Type-Options"], "nosniff")
         self.assertEqual(h["X-Frame-Options"], "DENY")
-        self.assertEqual(h["Referrer-Policy"], "no-referrer")
+        self.assertEqual(h["Referrer-Policy"], "same-origin")
 
     def test_pages_make_no_external_requests_and_contain_no_scripts_or_inline_styles(self):
         csrf = self.login()
@@ -184,7 +190,7 @@ class TestUploadValidation(Base):
         self.assertIn("look like a PDF", r.get_data(as_text=True))
 
     def test_oversized_upload_gets_friendly_413(self):
-        app = create_app(TOKEN, max_mb=1)
+        app = create_app(TOKEN, max_mb=1, db_path=self.db)
         c = app.test_client()
         r = self.upload(b"%PDF-1.4\n" + b"0" * (2 * 1024 * 1024), client=c)
         self.assertEqual(r.status_code, 413)

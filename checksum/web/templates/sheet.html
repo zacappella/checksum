@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Spending log &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Spending log</h1>
+<p>Your Google Sheets log, read-only. Each monthly tab is read, parsed, and checked for rows that can't be understood.</p>
+
+{% if config_error %}
+  <div class="banner warn" role="status"><strong>&#9888; Not configured.</strong> {{ config_error }}</div>
+{% else %}
+  <form class="card" method="post" action="{{ url_for('sheet_sync') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p>Source: <strong>{{ "Google Sheets" if source_kind == "google" else "CSV folder" }}</strong>.
+       {% if source_kind == "google" %}Syncing contacts Google (read-only) and nothing else.{% endif %}</p>
+    <label><input type="checkbox" name="force" value="1"> Re-parse every tab, even unchanged ones</label>
+    <button type="submit">Sync now</button>
+  </form>
+{% endif %}
+
+{% if sync_error %}<div class="banner bad" role="alert"><strong>&#10007; Sync failed.</strong> {{ sync_error }}</div>{% endif %}
+{% if report %}
+  <div class="banner {{ 'ok' if report.ok else 'bad' }}" role="status"><strong>{{ "&#10003; Sync finished." | safe if report.ok else "&#10007; Sync finished with errors." | safe }}</strong>
+    {{ report.results | length }} tab(s) read.
+    {% if report.ignored_tabs %}Ignored (not month tabs): {{ report.ignored_tabs | join(", ") }}.{% endif %}</div>
+  {% for t in report.missing_tabs %}<div class="banner warn"><strong>&#9888;</strong> {{ t }} was synced before but is no longer in the sheet; its stored entries were kept.</div>{% endfor %}
+  {% for n in report.notes %}<div class="banner warn"><strong>&#9888;</strong> {{ n }}</div>{% endfor %}
+{% endif %}
+
+<h2>Synced tabs</h2>
+{% if tabs %}
+<table>
+  <thead><tr><th>Tab</th><th>Month</th><th class="num">Entries</th><th class="num">Errors</th><th class="num">Warnings</th><th>Synced</th></tr></thead>
+  <tbody>
+  {% for t in tabs %}
+    <tr><td><a href="{{ url_for('sheet_tab', name=t.tab) }}">{{ t.tab }}</a></td><td>{{ t.year }}-{{ "%02d" | format(t.month) }}</td>
+        <td class="num">{{ t.entries }}</td><td class="num {{ 'out' if t.errors }}">{{ t.errors }}</td><td class="num">{{ t.warnings }}</td>
+        <td class="muted">{{ t.synced_at }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if last %}<p class="muted">Last sync: {{ last.finished_at }} ({{ "ok" if last.ok else "failed" }}).</p>{% endif %}
+{% else %}<p class="muted">Nothing synced yet.</p>{% endif %}
+
+{% if problems %}
+<h2>Rows to review</h2>
+<table>
+  <thead><tr><th>Tab</th><th>Row</th><th>Problem</th></tr></thead>
+  <tbody>
+  {% for p in problems %}
+    <tr><td>{{ p.tab }}</td><td>{{ p.row_number or "tab" }}</td>
+        <td class="{{ 'out' if p.severity == 'error' }}">{{ "&#10007; " | safe if p.severity == "error" else "&#9888; " | safe }}{{ p.message }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

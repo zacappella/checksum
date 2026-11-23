@@ -22,6 +22,7 @@ Checksum is a local web app that (1) ingests financial data, (2) **verifies that
 | Secrets | OS keychain via `keyring`. Encryption at rest: OS full-disk encryption first; SQLCipher optional. Never commit real statements or secrets; real data lives outside the repo. |
 | Google Sheets auth | Prefer a service account with the sheet shared as Viewer (OAuth refresh tokens in "Testing" mode reportedly expire in ~7 days: verify). |
 | Aggregators | SimpleFIN rejected (~$15/yr, not free). Plaid unlikely (free tier appears sandbox-only; unverified). Teller has a free developer tier (100 live connections, needs mTLS cert/key): **optional, pending decision**. |
+| Storage | stdlib `sqlite3` with a small versioned-migration runner (no Alembic). DB + config in `~/Library/Application Support/Checksum/` (override `CHECKSUM_HOME`), 0700/0600, outside the repo. Unverified statements can't enter the DB. |
 | Money | Integer cents, never floats. Sign: negative = money out/purchase, positive = money in. |
 
 ## Architecture
@@ -39,12 +40,14 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [x] `scripts/apply_drop.py`: applies downloaded tarballs/patches safely and deletes them on success (18 tests).
 - [x] `scripts/prompt-prep.py`: safe repo snapshot + secret/card scan + ready-to-paste session prompt (15 tests).
 - [x] `scripts/integrity.py`: manifest/verify/compare drift checker; digest embedded in prompt-prep's prompt (22 tests).
+- [x] SQLite storage (`checksum/store.py`, `paths.py`): accounts with owners, statements, bank_txns with row-hash dedupe; unverified statements refused in the storage layer; atomic imports (rollback tested); continuity checks (gaps, overlaps, opening/closing hand-off); DB/config outside the repo with 0700/0600. CLI: `accounts add|list`, `import`. 
+- [x] Spending-log reader (`sheetparse.py`, `sheets.py`, `config.py`): month-tab detection, tolerant date/amount parsing, header aliases + overrides, sign convention + income categories, duplicate/zero/out-of-month/missing-vendor warnings, unreadable rows kept as errors with their original cells; CSV-folder source and read-only Google source (service account); change detection per tab; vanished tabs reported not deleted. CLI: `sheet init|sync|tabs|problems`.
+- [x] Web: Import button (parsed statement held in memory 15 min), Accounts, statement view/delete, Spending-log page with Sync. Total: 214 tests. **Google source is tested against a fake HTTP session only; a live Google call has never been run (first real sync is the test).**
 
 ### Next up (suggested order)
 - [ ] Onboard real institutions (blocked on user: run `serve` or `suggest --install` on one statement per institution; if a draft is UNVERIFIED, share the redacted `parse --dump-text` output)
-- [ ] CSV/QFX importer (the free non-PDF data path)
-- [ ] SQLite schema + storage layer (Alembic migrations), then an "Import" button in the workbench that stores a verified statement (accounts with owners, statements, bank_txns with row-hash dedupe)
-- [ ] Google Sheets reader (service account, column-mapping config, month-tab parsing)
+- [ ] First live Google sync (blocked on user: service account setup per README; report any error text)
+- [ ] CSV/QFX importer (the free non-PDF data path; optional if PDFs parse well)
 - [ ] Category taxonomy + sheet-label mapping + cleanup queue
 - [ ] Reconciler: matching, transfer/card-payment detection, findings
 - [ ] Web UI: monthly reconciliation dashboard + review queue
@@ -53,17 +56,19 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [ ] Optional: OCR (Tesseract) for scanned PDFs; local LLM fallback parsing
 
 ## Working agreement
-- Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; Claude states the expected integrity digest of the final tree; the user runs `python3 scripts/apply_drop.py`, `git add -A`, `python3 scripts/integrity.py verify <digest>`, reviews `git diff`, runs tests, commits. On a failed verify, paste `integrity.py manifest` into the chat for a file-level diff.
+- When the session is linked to the user's Mac (Claude desktop app, folder granted), Claude can read and write the repo directly; otherwise the patch workflow below applies. Either way, Claude cannot see git history/status unless it has a shell on the device, so verify with `integrity.py` and commit yourself.
+- Without a link: Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; Claude states the expected integrity digest of the final tree; the user runs `python3 scripts/apply_drop.py`, `git add -A`, `python3 scripts/integrity.py verify <digest>`, reviews `git diff`, runs tests, commits. On a failed verify, paste `integrity.py manifest` into the chat for a file-level diff.
 - Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
 
 ## Open questions
 1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
 2. Which institutions/account types does each partner have? Need redacted statement layouts + a CSV/QFX sample from each.
-3. Sheet details: exact column order/headers, date cell format, sign convention for income vs spending, whether income is tracked, how splits and cash are entered, whether column layout changed across months.
+3. **Sheet assumptions to confirm** (defaults I chose without knowing): spending is typed as *positive* numbers (`spending_sign`); income rows are in categories listed in `income_categories`; headers are Day/Date, Amount, Vendor, Category, Notes (aliases accepted); tabs are named by month. Still unknown: how splits, cash and refunds are entered, and whether layouts changed across months.
 4. UI feedback: run `python -m checksum serve`, upload a synthetic or real statement, and say what's confusing, ugly, or missing (Claude has only tested behavior, not the look).
 5. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
 
 ## Session log
+- 2026-11-23: Rebuilt the storage layer after the sandbox reset; added the spending-log reader (CSV + Google), CLI commands and web pages. Python 3.11+ now required (tomllib). Fixed fd leak on corrupt PDFs and a connection leak on failed Store init. 214 tests.
 - 2026-11-22 (newest): PDF parsing + UI: config suggester with balance-equation oracle, Flask web workbench, CLI subcommands, auto-discovered configs; switched web stack to Flask (see Decisions).
 - 2026-11-22 (latest): Added `scripts/integrity.py` (drift checker) and wired its digest into prompt-prep.
 - 2026-11-22 (later still): Added `scripts/prompt-prep.py` + tests (snapshot, secret/card scan, prompt generation).

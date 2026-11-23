@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}{{ account.name }} &middot; Checksum{% endblock %}
+{% block main %}
+<h1>{{ account.name }}</h1>
+<p class="muted">{{ account.institution }} &middot; {{ "credit card" if account.kind == "card" else "bank account" }} &middot; owner: {{ account.owner }}</p>
+<h2>Imported statements</h2>
+{% if statements %}
+<table>
+  <thead><tr><th>Period</th><th class="num">Opening</th><th class="num">Closing</th><th class="num">Transactions</th><th>Imported</th></tr></thead>
+  <tbody>
+  {% for s in statements %}
+    <tr><td><a href="{{ url_for('statement_detail', statement_id=s.id) }}">{{ s.period_start }} to {{ s.period_end }}</a></td>
+        <td class="num">{{ s.opening_cents | money }}</td><td class="num">{{ s.closing_cents | money }}</td>
+        <td class="num">{{ s.txn_count }}</td><td class="muted">{{ s.imported_at }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">Nothing imported yet. <a href="{{ url_for('index') }}">Check a statement</a> and use the Import button.</p>{% endif %}
+<p><a href="{{ url_for('accounts') }}">&larr; All accounts</a></p>
+{% endblock %}

@@ -1,14 +1,17 @@
-"""python -m checksum {parse,suggest,serve} ..."""
+"""python -m checksum {parse,suggest,serve,accounts,import,sheet} ..."""
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
 
+from .config import ConfigError, load_sheet_config, write_template
 from .extract import extract_lines
-from .models import NoParserError
+from .models import NoParserError, ParseError
 from .money import fmt_cents
+from .paths import config_path, db_path
 from .registry import parse_pdf
+from .store import AlreadyImported, ImportRejected, Store, StoreError
 from .validate import validate
 
 
@@ -66,6 +69,128 @@ def cmd_serve(a) -> int:
     return run_server(port=a.port, open_browser=not a.no_browser)
 
 
+def _store() -> Store:
+    return Store(db_path())
+
+
+def cmd_accounts_add(a) -> int:
+    with _store() as st:
+        try:
+            acct = st.create_account(a.name, a.institution, a.kind, a.owner, a.last4)
+        except StoreError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+    print(f"Created account {acct.id}: {acct.name} ({acct.institution}, {acct.kind}, owner: {acct.owner})")
+    return 0
+
+
+def cmd_accounts_list(a) -> int:
+    with _store() as st:
+        accts, stats = st.accounts(), st.account_stats()
+    if not accts:
+        print("No accounts yet. Add one: python -m checksum accounts add NAME --institution X --kind bank --owner me")
+    for x in accts:
+        s = stats[x.id]
+        span = f"{s['first']} to {s['last']}" if s["first"] else "nothing imported"
+        print(f"{x.id:>3}  {x.name:<28} {x.kind:<5} {x.owner:<8} {s['statements']} statement(s), {s['txns']} txns, {span}")
+    return 0
+
+
+def cmd_import(a) -> int:
+    try:
+        stmt = parse_pdf(a.pdf)
+    except NoParserError as e:
+        print(f"ERROR: {e}\nTry: python -m checksum suggest {a.pdf} --install", file=sys.stderr)
+        return 2
+    except ParseError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    with _store() as st:
+        acct = st.find_account(a.account)
+        if acct is None:
+            print(f"ERROR: no account {a.account!r}. See: python -m checksum accounts list", file=sys.stderr)
+            return 2
+        try:
+            r = st.import_statement(acct.id, stmt, replace=a.replace)
+        except AlreadyImported as e:
+            print(f"ERROR: {e} Use --replace to import it again.", file=sys.stderr)
+            return 1
+        except (ImportRejected, StoreError) as e:
+            print(f"REJECTED: {e}", file=sys.stderr)
+            return 1
+    print(f"Imported {r.new} new transaction(s) into {acct.name!r} ({stmt.period_start} to {stmt.period_end}).")
+    for w in r.warnings:
+        print(f"WARN: {w}")
+    return 0
+
+
+def cmd_sheet_init(a) -> int:
+    try:
+        path = write_template()
+    except ConfigError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    print(f"Wrote {path}\nEdit it (choose csv or google, then fill in the location), then run: python -m checksum sheet sync")
+    return 0
+
+
+def cmd_sheet_sync(a) -> int:
+    from .sheets import SourceError, build_source, check_key_file, sync_sheet
+
+    try:
+        cfg = load_sheet_config()
+        if cfg.source == "google":
+            for w in check_key_file(cfg.credentials_file):
+                print(f"WARN: {w}", file=sys.stderr)
+        source = build_source(cfg)
+        with _store() as st:
+            report = sync_sheet(source, st, cfg, force=a.force)
+    except ConfigError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 2
+    except SourceError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    for r in report.results:
+        extra = f"  {r.errors} error(s), {r.warnings} warning(s)" if (r.errors or r.warnings) else ""
+        print(f"{r.tab:<18} {r.status:<10} {r.entries:>4} entries{extra}{('  ' + r.message) if r.message else ''}")
+    if report.ignored_tabs:
+        print(f"Ignored (not month tabs): {', '.join(report.ignored_tabs)}")
+    for t in report.missing_tabs:
+        print(f"WARN: {t!r} was synced before but is no longer in the sheet; its stored entries were kept.")
+    for n in report.notes:
+        print(f"WARN: {n}")
+    if any(r.errors or r.warnings for r in report.results):
+        print("Review problems with: python -m checksum sheet problems")
+    return 0 if report.ok else 1
+
+
+def cmd_sheet_tabs(a) -> int:
+    with _store() as st:
+        tabs = st.sheet_tabs()
+        last = st.last_sync()
+    if not tabs:
+        print("Nothing synced yet. Run: python -m checksum sheet sync")
+    for t in tabs:
+        print(f"{t['tab']:<18} {t['year']}-{t['month']:02d}  {t['entries']:>4} entries  {t['errors']} error(s)  "
+              f"{t['warnings']} warning(s)  synced {t['synced_at']}")
+    if last:
+        print(f"Last sync: {last['finished_at']} ({'ok' if last['ok'] else 'FAILED'}) from {last['source']}")
+    return 0
+
+
+def cmd_sheet_problems(a) -> int:
+    with _store() as st:
+        rows = st.sheet_problems(a.tab, limit=a.limit)
+    rows = [r for r in rows if r["severity"] == "error"] if a.errors_only else rows
+    if not rows:
+        print("No problems recorded.")
+    for r in rows:
+        where = f"row {r['row_number']}" if r["row_number"] else "tab"
+        print(f"{r['severity'].upper():<7} {r['tab']} {where}: {r['message']}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="checksum")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -87,6 +212,39 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true", help="don't open a browser; just print the URL")
     p.set_defaults(fn=cmd_serve)
+
+    p = sub.add_parser("accounts", help="manage bank/card accounts (who owns what)")
+    asub = p.add_subparsers(dest="acmd", required=True)
+    q = asub.add_parser("add", help="add an account")
+    q.add_argument("name", help='e.g. "Joint checking" (unique; never put a full account number here)')
+    q.add_argument("--institution", required=True)
+    q.add_argument("--kind", required=True, choices=["bank", "card"])
+    q.add_argument("--owner", required=True, choices=["me", "partner", "joint"])
+    q.add_argument("--last4", help="last four digits, optional")
+    q.set_defaults(fn=cmd_accounts_add)
+    q = asub.add_parser("list", help="list accounts")
+    q.set_defaults(fn=cmd_accounts_list)
+
+    p = sub.add_parser("import", help="parse a statement PDF and store it (only if its balances tie out)")
+    p.add_argument("pdf")
+    p.add_argument("--account", required=True, help="account name or id")
+    p.add_argument("--replace", action="store_true", help="re-import a period that is already stored")
+    p.set_defaults(fn=cmd_import)
+
+    p = sub.add_parser("sheet", help="read your Google Sheets (or CSV) spending log")
+    ssub = p.add_subparsers(dest="scmd", required=True)
+    q = ssub.add_parser("init", help="create a starter config.toml in the private data folder")
+    q.set_defaults(fn=cmd_sheet_init)
+    q = ssub.add_parser("sync", help="read the monthly tabs and store their entries")
+    q.add_argument("--force", action="store_true", help="re-parse tabs even if their content is unchanged")
+    q.set_defaults(fn=cmd_sheet_sync)
+    q = ssub.add_parser("tabs", help="show synced tabs")
+    q.set_defaults(fn=cmd_sheet_tabs)
+    q = ssub.add_parser("problems", help="show rows that couldn't be read or look suspicious")
+    q.add_argument("tab", nargs="?")
+    q.add_argument("--errors-only", action="store_true")
+    q.add_argument("--limit", type=int, default=200)
+    q.set_defaults(fn=cmd_sheet_problems)
 
     a = ap.parse_args(argv)
     return a.fn(a)

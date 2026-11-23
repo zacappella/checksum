@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Accounts &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Accounts</h1>
+<p>Each account has an owner, so spending can be attributed to you, your partner, or both. Statements are stored only
+after their balances tie out.</p>
+{% if error %}<div class="banner bad" role="alert"><strong>&#10007; {{ error }}</strong></div>{% endif %}
+{% if accounts %}
+<table>
+  <thead><tr><th>Account</th><th>Institution</th><th>Type</th><th>Owner</th><th class="num">Statements</th><th class="num">Transactions</th><th>Coverage</th></tr></thead>
+  <tbody>
+  {% for a in accounts %}{% set s = stats[a.id] %}
+    <tr><td><a href="{{ url_for('account_detail', account_id=a.id) }}">{{ a.name }}</a>{% if a.last4 %} <span class="muted">&middot;&middot;&middot;{{ a.last4 }}</span>{% endif %}</td>
+        <td>{{ a.institution }}</td><td>{{ "Credit card" if a.kind == "card" else "Bank" }}</td><td>{{ a.owner }}</td>
+        <td class="num">{{ s.statements }}</td><td class="num">{{ s.txns | pct }}</td>
+        <td class="muted">{% if s.first %}{{ s.first }} to {{ s.last }}{% else %}nothing imported{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No accounts yet. Add your first one below.</p>{% endif %}
+
+<h2>Add an account</h2>
+<form class="card" method="post" action="{{ url_for('accounts') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="name">Name (e.g. Joint checking, Travel Visa)</label>
+  <input id="name" name="name" required maxlength="60">
+  <label for="institution">Institution</label>
+  <input id="institution" name="institution" maxlength="60">
+  <label for="kind">Type</label>
+  <select id="kind" name="kind">{% for k in kinds %}<option value="{{ k }}">{{ "Credit card" if k == "card" else "Bank account" }}</option>{% endfor %}</select>
+  <label for="owner">Owner</label>
+  <select id="owner" name="owner">{% for o in owners %}<option value="{{ o }}">{{ o }}</option>{% endfor %}</select>
+  <label for="last4">Last 4 digits (optional; never enter a full account number)</label>
+  <input id="last4" name="last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4">
+  <button type="submit">Add account</button>
+</form>
+{% endblock %}

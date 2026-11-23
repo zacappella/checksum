@@ -1,7 +1,8 @@
 # Checksum
 
-Local-first personal finance verifier. Current modules: local-only PDF statement parser, a config suggester, and a
-local web workbench for checking statements. See ROADMAP.md for status.
+Local-first personal finance verifier. Current modules: local-only PDF statement parser, a config suggester,
+a local SQLite store (accounts, imported statements), a read-only Google Sheets / CSV spending-log reader, and a local
+web workbench. See ROADMAP.md for status.
 
 Parses bank/card statement PDFs into signed integer-cent transactions and
 **rejects any parse that doesn't tie out to the statement's printed balances**.
@@ -10,13 +11,18 @@ Parses bank/card statement PDFs into signed integer-cent transactions and
     python -m checksum parse statement.pdf --show     # CLI parse + validate (exit 0 ok, 1 rejected, 2 no parser)
     python -m checksum parse statement.pdf --dump-text  # print extracted lines
     python -m checksum suggest statement.pdf --install  # draft + install a config for a new institution
+    python -m checksum accounts add "Joint checking" --institution ACME --kind bank --owner joint
+    python -m checksum import statement.pdf --account "Joint checking"   # stores it only if balances tie out
+    python -m checksum sheet init | sync | tabs | problems               # read your spending log (see below)
     python -m unittest discover -s tests -t .         # run tests
 
 ## Web UI (`python -m checksum serve`)
-Server-rendered Flask app with **no JavaScript and no external requests**. Upload a PDF and it shows the parse,
-the balance check (opening + transactions = closing), problems/warnings, every transaction, and the extracted text
-with flagged lines. For an unknown layout it shows a draft config (see below). Nothing is stored; the upload lives
-in a private temp folder only while it is analyzed.
+Server-rendered Flask app with **no JavaScript**. Pages: *Check a statement* (upload a PDF: parse, balance check,
+problems, transactions, extracted text with flagged lines, an **Import** button once balances tie out, and a draft
+config for unknown layouts), *Accounts* (owners, imported statements, delete), and *Spending log* (sync status, tabs,
+rows to review). Uploaded PDFs are never stored: the file lives in a private temp folder only while analyzed, and the
+parsed result waits in server memory for 15 minutes so Import doesn't need a second upload.
+The only outbound network traffic is the Google Sheets sync *you* trigger (read-only); everything else stays local.
 Security: binds to `127.0.0.1` only; open the URL it prints (it contains a per-run access token, then a
 SameSite=Strict session cookie); Host-header allow-list, Origin check and CSRF token on POSTs; strict CSP; no-store caching.
 
@@ -27,6 +33,36 @@ bank vs card) and keeps one where the balances tie out. It reports VERIFIED or U
 Balances can prove the amounts add up, not the direction of money flow, so spot-check one deposit and one purchase.
 `--install` writes `checksum/institutions/local_<name>.py` (git-ignored; every module in that package that defines
 `CONFIG` is auto-registered). The draft contains labels and patterns, not transactions.
+
+## Where data lives
+`~/Library/Application Support/Checksum/` on macOS (override with the `CHECKSUM_HOME` environment variable), created
+with 0700 permissions and outside the repo: `checksum.db` (SQLite, 0600) and `config.toml` (0600). The database holds
+transactions and sheet rows in plain text: turn on FileVault (macOS full-disk encryption). Account numbers are never
+stored, only an optional last four digits. Back the folder up like any financial record.
+Statements enter the database only after their balances tie out (enforced in the storage layer, not just the UI);
+overlapping statements never duplicate transactions; each import checks the neighbouring statements for gaps and for
+opening/closing balance hand-off mismatches.
+
+## Spending log (Google Sheets or CSV)
+Expected layout: one tab per month named like `Jan 2026`, `2026-01` or `01/2026`; one row per transaction with a header
+row containing Date (or Day), Amount, Vendor (or Merchant), and optionally Category and Notes. The day column may be just
+a day number (the tab supplies year and month) or a full date. Other headers can be mapped in `config.toml`.
+`python -m checksum sheet init` writes a commented starter `config.toml`; set `spending_sign` to match how *you* type
+amounts ("positive": 12.50 means you spent $12.50) and list your income categories.
+
+Nothing is silently dropped: rows that can't be read are recorded as errors with their original cells, and suspicious
+rows (date outside the tab's month, zero amounts, a repeat of an earlier row with the same date, amount and vendor,
+a missing vendor) become warnings. Those are early quality-control findings on their own.
+
+**Without any Google access:** set `source = "csv"` and point `csv_dir` at a folder of per-month CSV exports
+(File > Download > CSV for each tab). **With Google (read-only):** one-time setup (menu names may differ slightly):
+1. In Google Cloud Console create a project and enable the *Google Sheets API* (free at this volume).
+2. Create a *service account*, then add a JSON key to it and download the file.
+3. Move the key **outside any git repo** (Checksum refuses key files inside one) and `chmod 600` it.
+4. Share your spreadsheet with the service account's email address (the `client_email` in the key) as **Viewer**.
+5. `pip install -e ".[sheets]"`, then set `source = "google"`, `spreadsheet_id` (the URL works) and `credentials_file`.
+Workspace (company) accounts sometimes block service-account keys by policy; a personal Google account doesn't.
+The key can only read what you shared with it, and Checksum requests the read-only scope.
 
 ## Conventions
 - `amount_cents` is signed cash flow: negative = money out / purchase, positive = money in / payment / refund.

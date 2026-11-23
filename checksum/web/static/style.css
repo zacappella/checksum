@@ -29,3 +29,7 @@ textarea.code, pre.raw { width:100%; font:13px/1.45 ui-monospace, SFMono-Regular
 pre.raw { overflow:auto; max-height:28rem; white-space:pre; }
 .ln.unparsed { background:var(--bad-bg); } .ln.orphan { background:var(--warn-bg); } .mk { display:inline-block; width:1.2em; }
 details { margin:1.2rem 0; } summary { cursor:pointer; font-weight:600; } code { background:var(--card); border:1px solid var(--line); padding:0 .3rem; border-radius:4px; }
+
+.top nav { display:flex; gap:1rem; } .top nav a { text-decoration:none; }
+select, input[type=text], input:not([type]), input[type=file] { font:inherit; padding:.35rem .5rem; max-width:24rem; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:6px; }
+button.danger { background:var(--bad); }

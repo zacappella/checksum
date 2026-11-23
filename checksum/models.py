@@ -48,3 +48,24 @@ class ParseError(Exception):
 
 class NoParserError(ParseError):
     pass
+
+
+@dataclass(frozen=True)
+class SheetEntry:
+    """One spending-log row. amount_cents uses the bank-side convention: negative = money out."""
+    row_number: int  # row in the tab, 1-based, counting the header
+    entry_date: date
+    amount_cents: int
+    vendor: str
+    category: str | None
+    notes: str | None
+    raw: tuple[str, ...]
+    row_hash: str
+
+
+@dataclass(frozen=True)
+class SheetProblem:
+    row_number: int  # 0 = the tab as a whole
+    severity: str  # "error" (row skipped / tab not read) or "warning" (row kept)
+    message: str
+    raw: tuple[str, ...] = ()

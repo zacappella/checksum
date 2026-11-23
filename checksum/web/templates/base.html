@@ -9,7 +9,12 @@
 <body>
 <header class="top">
   <a class="brand" href="{{ url_for('index') }}">Checksum</a>
-  <span class="badge neutral">Local only &middot; nothing leaves this machine</span>
+  <nav aria-label="Main">
+    <a href="{{ url_for('index') }}">Check a statement</a>
+    <a href="{{ url_for('accounts') }}">Accounts</a>
+    <a href="{{ url_for('sheet') }}">Spending log</a>
+  </nav>
+  <span class="badge neutral">Local only</span>
 </header>
 <main>{% block main %}{% endblock %}</main>
 </body>
