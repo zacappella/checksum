@@ -66,3 +66,46 @@ def card_lines():
         "01/15 INTEREST CHARGED 18.50",
         "New Balance $826.59",
     ]
+
+
+def signed_running_balance_lines():
+    """No sections; amounts printed signed; a running-balance column follows the amount (amount_index=-2)."""
+    return [
+        "BETA BANK", "Account Summary", "Period: 02/01/2026 to 02/28/2026", "Opening balance $1,000.00",
+        "Date Description Amount Balance",
+        "02/02 PAYROLL DEPOSIT 2,500.00 3,500.00",
+        "02/03 GROCERY MART -84.17 3,415.83",
+        "02/05 ELECTRIC CO -120.00 3,295.83",
+        "02/10 RENT PAYMENT -1,200.00 2,095.83",
+        "Closing balance $2,095.83",
+    ]
+
+
+def titlecase_lines():
+    """Title Case section headers, a trailing closing-balance line and a daily summary table to ignore."""
+    return [
+        "GAMMA BANK", "Statement Period: 03/01/2026 - 03/31/2026", "Beginning Balance $500.00",
+        "Deposits and Other Credits",
+        "03/01 Direct Deposit Employer 2,000.00",
+        "03/15 Transfer From Savings 300.00",
+        "Checks and Withdrawals",
+        "03/04 Check 1001 250.00",
+        "03/06 Debit Card Purchase Coffee Co 12.35",
+        "03/20 Online Bill Pay Utility 140.00",
+        "Ending Balance $2,397.65",
+        "Daily Ledger Summary",
+        "03/01 2,500.00",
+        "03/04 2,250.00",
+    ]
+
+
+def two_date_card_lines():
+    """Trans date + post date columns; purchases printed positive, payment printed negative; one section."""
+    return [
+        "DELTA CARD SERVICES", "Billing Period: 12/16/2025 - 01/15/2026", "Previous Balance $300.00",
+        "Transactions",
+        "12/19 12/20 GAS STATION 40.00",
+        "01/02 01/03 PAYMENT RECEIVED -300.00",
+        "01/10 01/11 GROCERY 55.50",
+        "New Balance $95.50",
+    ]

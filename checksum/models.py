@@ -17,6 +17,7 @@ class ParsedTransaction:
     description: str
     page: int
     line_no: int
+    section: int | None = None  # index of the config section it was found in (None = no sections)
 
 
 @dataclass(frozen=True)

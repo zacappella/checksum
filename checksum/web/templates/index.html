@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Check a statement</h1>
+<p>Upload a bank or credit-card statement PDF. Checksum parses it locally and checks that the opening balance
+plus every transaction equals the closing balance printed on the statement.</p>
+
+<form class="card" method="post" action="{{ url_for('import_statement') }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label for="statement">Statement PDF (up to {{ max_mb }} MB)</label>
+  <input id="statement" type="file" name="statement" accept="application/pdf,.pdf" required>
+  <button type="submit">Analyze</button>
+  <p class="muted">The file is written to a private temporary folder while it is analyzed, then deleted. Nothing is stored.</p>
+</form>
+
+<h2>Known statement formats</h2>
+{% if configs %}
+<table>
+  <thead><tr><th>Institution / format</th><th>Account type</th></tr></thead>
+  <tbody>
+  {% for c in configs %}<tr><td>{{ c.institution }}</td><td>{{ "Credit card" if c.kind.value == "card" else "Bank account" }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="muted">None yet. Upload a statement and Checksum will draft a config for it.</p>
+{% endif %}
+{% if load_errors %}
+<div class="banner warn" role="alert"><strong>&#9888; Some institution configs failed to load:</strong>
+  <ul>{% for e in load_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% endblock %}

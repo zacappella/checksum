@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ filename }} &middot; Checksum{% endblock %}
+
+{% macro txn_table(stmt) %}
+<table class="txns">
+  <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th><th>Source</th></tr></thead>
+  <tbody>
+  {% for t in stmt.transactions %}
+    <tr><td>{{ t.posted.isoformat() }}</td><td>{{ t.description }}</td>
+        <td class="num {{ 'in' if t.amount_cents > 0 else 'out' }}">{{ t.amount_cents | flow }}</td>
+        <td class="muted">p{{ t.page }}:{{ t.line_no }}</td></tr>
+  {% else %}<tr><td colspan="4" class="muted">No transactions parsed.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro summary(a) %}
+{% set s = a.statement %}
+<dl class="summary">
+  <dt>Institution</dt><dd>{{ s.institution }} ({{ "credit card" if s.kind.value == "card" else "bank account" }})</dd>
+  <dt>Period</dt><dd>{{ s.period_start or "not found" }} to {{ s.period_end or "not found" }}</dd>
+  <dt>Opening balance</dt><dd>{{ s.opening_cents | money if s.opening_cents is not none else "not found" }}</dd>
+  <dt>Closing (printed)</dt><dd>{{ s.closing_cents | money if s.closing_cents is not none else "not found" }}</dd>
+  <dt>Closing (computed)</dt><dd>{{ a.report.computed_closing_cents | money if a.report.computed_closing_cents is not none else "n/a" }}</dd>
+  <dt>Difference</dt><dd>{{ a.report.difference_cents | money if a.report.difference_cents is not none else "n/a" }}</dd>
+  <dt>Money in</dt><dd class="in">{{ a.money_in | money }}</dd>
+  <dt>Money out</dt><dd class="out">{{ a.money_out | money }}</dd>
+  <dt>Transactions</dt><dd>{{ s.transactions | length }}</dd>
+</dl>
+{% endmacro %}
+
+{% block main %}
+<h1>{{ filename }}</h1>
+
+{% if a.status == "error" %}
+  <div class="banner bad" role="alert"><strong>&#10007; {{ a.message }}</strong></div>
+
+{% elif a.status == "no_parser" %}
+  {% set sug = a.suggestion %}
+  <div class="banner warn" role="status"><strong>&#9888; {{ a.message }}</strong></div>
+  <h2>Draft config</h2>
+  {% if sug.verified %}
+    <div class="banner ok" role="status"><strong>&#10003; Verified draft:</strong> parsing this statement with it
+      gives {{ sug.statement.transactions | length }} transactions and the balances tie out.</div>
+  {% else %}
+    <div class="banner bad" role="status"><strong>&#10007; Unverified draft:</strong> the balances do not tie out with
+      this draft. Treat it as a starting point and edit it by hand.</div>
+  {% endif %}
+  <h3>Review these</h3>
+  <ul>{% for n in sug.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+  <p>Easiest: run <code>python -m checksum suggest path/to/statement.pdf --install</code>. It saves the config as
+     <code>checksum/institutions/local_{{ sug.slug }}.py</code> (git-ignored), and it is picked up automatically.
+     Or copy the text below into that file yourself.</p>
+  <textarea class="code" readonly rows="22" aria-label="Draft institution config">{{ sug.module_text }}</textarea>
+  <h3>What this draft would parse</h3>
+  {{ summary(a) }}
+  {{ txn_table(a.statement) }}
+
+{% else %}
+  {% if a.status == "ok" %}
+    <div class="banner ok" role="status"><strong>&#10003; Balances tie out.</strong>
+      Opening balance plus the parsed transactions equals the printed closing balance exactly.</div>
+    <p class="muted">This proves the amounts add up. It cannot prove that every transaction is categorized or signed
+       as you would expect, so skim the list below.</p>
+  {% else %}
+    <div class="banner bad" role="alert"><strong>&#10007; Rejected: do not import this statement.</strong></div>
+    <ul>{% for p in a.report.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if a.report.warnings %}
+    <div class="banner warn" role="status"><strong>&#9888; Warnings</strong>
+      <ul>{% for w in a.report.warnings %}<li>{{ w }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  {{ summary(a) }}
+  <h2>Transactions</h2>
+  {{ txn_table(a.statement) }}
+{% endif %}
+
+{% if a.lines %}
+<details {{ "open" if a.status in ("rejected", "error") }}>
+  <summary>Extracted text ({{ a.lines | length }} lines)</summary>
+  <p class="muted">&#10003; parsed as a transaction &middot; &#9888; looked like a transaction but wasn't parsed &middot;
+     ? contains an amount but was skipped</p>
+  <pre class="raw">{% for page, no, text in a.lines %}{% set m = a.marks.get((page, no)) %}<span class="ln {{ m or '' }}"><span class="mk">{{ "&#10003;"|safe if m == "txn" else "&#9888;"|safe if m == "unparsed" else "?" if m == "orphan" else " " }}</span> p{{ page }}:{{ "%02d" | format(no) }}  {{ text }}</span>
+{% endfor %}</pre>
+</details>
+{% endif %}
+
+<p><a href="{{ url_for('index') }}">&larr; Check another statement</a></p>
+{% endblock %}

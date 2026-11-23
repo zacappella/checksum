@@ -1,13 +1,32 @@
 # Checksum
 
-Local-first personal finance verifier. Current module: local-only PDF statement parser. See ROADMAP.md for status.
+Local-first personal finance verifier. Current modules: local-only PDF statement parser, a config suggester, and a
+local web workbench for checking statements. See ROADMAP.md for status.
 
 Parses bank/card statement PDFs into signed integer-cent transactions and
 **rejects any parse that doesn't tie out to the statement's printed balances**.
 
-    python -m checksum statement.pdf --show     # parse + validate (exit 0 ok, 1 rejected, 2 no parser)
-    python -m checksum statement.pdf --dump-text  # see extracted lines, to write a new config
-    python -m unittest discover -s tests -t .     # run tests
+    python -m checksum serve                          # local web UI: upload a statement, see parse + balance check
+    python -m checksum parse statement.pdf --show     # CLI parse + validate (exit 0 ok, 1 rejected, 2 no parser)
+    python -m checksum parse statement.pdf --dump-text  # print extracted lines
+    python -m checksum suggest statement.pdf --install  # draft + install a config for a new institution
+    python -m unittest discover -s tests -t .         # run tests
+
+## Web UI (`python -m checksum serve`)
+Server-rendered Flask app with **no JavaScript and no external requests**. Upload a PDF and it shows the parse,
+the balance check (opening + transactions = closing), problems/warnings, every transaction, and the extracted text
+with flagged lines. For an unknown layout it shows a draft config (see below). Nothing is stored; the upload lives
+in a private temp folder only while it is analyzed.
+Security: binds to `127.0.0.1` only; open the URL it prints (it contains a per-run access token, then a
+SameSite=Strict session cookie); Host-header allow-list, Origin check and CSRF token on POSTs; strict CSP; no-store caching.
+
+## New institutions: `suggest`
+`suggest` drafts an institution config from a statement and uses the statement's own arithmetic as an oracle: it
+tries the plausible interpretations (which sections are money in / out / ignorable, which column is the amount,
+bank vs card) and keeps one where the balances tie out. It reports VERIFIED or UNVERIFIED plus review notes.
+Balances can prove the amounts add up, not the direction of money flow, so spot-check one deposit and one purchase.
+`--install` writes `checksum/institutions/local_<name>.py` (git-ignored; every module in that package that defines
+`CONFIG` is auto-registered). The draft contains labels and patterns, not transactions.
 
 ## Conventions
 - `amount_cents` is signed cash flow: negative = money out / purchase, positive = money in / payment / refund.
@@ -15,10 +34,10 @@ Parses bank/card statement PDFs into signed integer-cent transactions and
 - Hard failures (reject): balance mismatch, missing balances/period, date outside period,
   date-led line that couldn't be parsed. Warnings: other lines containing an amount that were skipped.
 
-## Adding an institution
-1. `--dump-text` on a statement; redact into a synthetic fixture (never commit real statements).
-2. Copy `institutions/acme_checking.py`, adjust regexes/sections/sign conventions, register in `institutions/__init__.py`.
-3. Run it. Add `skip` patterns for totals/footers until warnings are clean, and let the balance check judge.
+## Adding an institution by hand
+1. `parse --dump-text` on a statement; redact into a synthetic fixture (never commit real statements).
+2. Copy `institutions/acme_checking.py` to `institutions/local_<name>.py` and adjust regexes/sections/sign conventions.
+3. Run `parse`. Add `skip` patterns for totals/footers until warnings are clean, and let the balance check judge.
 
 ## Setup
     python3 -m venv .venv && source .venv/bin/activate

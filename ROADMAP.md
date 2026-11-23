@@ -9,8 +9,8 @@ Checksum is a local web app that (1) ingests financial data, (2) **verifies that
 ## Decisions (settled)
 | Area | Decision |
 |---|---|
-| Language/stack | Python. FastAPI + Jinja + HTMX (server-rendered). SQLite. pandas/DuckDB for analytics. |
-| Hosting | Local only, bound to `127.0.0.1`. Run on demand on a laptop/desktop (no daemon, no scheduler). Still add login, CSRF, Host-header checks. |
+| Language/stack | Python. **Flask + Jinja, server-rendered, no JavaScript, no CDN** (switched from FastAPI + HTMX on 2026-11-22: FastAPI isn't installable/testable in Claude's sandbox; business logic is framework-independent, so it's easy to revisit). SQLite. pandas/DuckDB for analytics. |
+| Hosting | Local only, bound to `127.0.0.1`. Run on demand on a laptop/desktop (no daemon, no scheduler). **Implemented:** per-run access token + SameSite=Strict session, Host allow-list, Origin check, CSRF, strict CSP (no scripts), no-store caching. |
 | Cost | **Entirely free.** No paid services. |
 | LLMs | None for parsing: fully local. (Optional later: local model via Ollama.) |
 | Region/accounts | US banks and credit cards only. Two partners; shared and separate accounts. Person attribution is inferred from **account ownership** (each account has an owner: me / partner / joint). |
@@ -33,15 +33,17 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 ## Status
 ### Done
 - [x] PDF statement parser (`checksum/`): config-driven line parser, integer-cent money handling, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe, CLI (`python -m checksum file.pdf --show | --dump-text`). 13 unit tests passing (**synthetic fixtures only**).
-
+- [x] Config suggester (`checksum/suggest.py`, `python -m checksum suggest`): drafts an institution config and uses the balance equation as an oracle to pick sections/signs/amount column; handles running-balance columns, Title Case headers, two-date cards, multi-page boilerplate (22 tests).
+- [x] Local web workbench (`python -m checksum serve`, `checksum/web/`): upload -> parse -> balance check -> transactions + flagged extracted text; unknown layouts show a verified/unverified draft config. Token/Host/Origin/CSRF/CSP security, no JS, nothing persisted (27 tests; also run against the real server with curl). **Not yet visually checked in a browser by Claude.**
+- [x] CLI restructured into `parse` / `suggest` / `serve`; institution configs auto-discovered (`local_*.py` git-ignored).
 - [x] `scripts/apply_drop.py`: applies downloaded tarballs/patches safely and deletes them on success (18 tests).
 - [x] `scripts/prompt-prep.py`: safe repo snapshot + secret/card scan + ready-to-paste session prompt (15 tests).
 - [x] `scripts/integrity.py`: manifest/verify/compare drift checker; digest embedded in prompt-prep's prompt (22 tests).
 
 ### Next up (suggested order)
-- [ ] Real institution configs (blocked: need redacted `--dump-text` output per institution)
+- [ ] Onboard real institutions (blocked on user: run `serve` or `suggest --install` on one statement per institution; if a draft is UNVERIFIED, share the redacted `parse --dump-text` output)
 - [ ] CSV/QFX importer (the free non-PDF data path)
-- [ ] SQLite schema + storage layer (Alembic migrations)
+- [ ] SQLite schema + storage layer (Alembic migrations), then an "Import" button in the workbench that stores a verified statement (accounts with owners, statements, bank_txns with row-hash dedupe)
 - [ ] Google Sheets reader (service account, column-mapping config, month-tab parsing)
 - [ ] Category taxonomy + sheet-label mapping + cleanup queue
 - [ ] Reconciler: matching, transfer/card-payment detection, findings
@@ -58,9 +60,11 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
 2. Which institutions/account types does each partner have? Need redacted statement layouts + a CSV/QFX sample from each.
 3. Sheet details: exact column order/headers, date cell format, sign convention for income vs spending, whether income is tracked, how splits and cash are entered, whether column layout changed across months.
-4. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
+4. UI feedback: run `python -m checksum serve`, upload a synthetic or real statement, and say what's confusing, ugly, or missing (Claude has only tested behavior, not the look).
+5. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
 
 ## Session log
+- 2026-11-22 (newest): PDF parsing + UI: config suggester with balance-equation oracle, Flask web workbench, CLI subcommands, auto-discovered configs; switched web stack to Flask (see Decisions).
 - 2026-11-22 (latest): Added `scripts/integrity.py` (drift checker) and wired its digest into prompt-prep.
 - 2026-11-22 (later still): Added `scripts/prompt-prep.py` + tests (snapshot, secret/card scan, prompt generation).
 - 2026-11-22 (later): Added `scripts/apply_drop.py` + tests for the download->apply->delete workflow; moved to patch-based delivery.

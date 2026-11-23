@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Error &middot; Checksum{% endblock %}
+{% block main %}
+<h1>Something went wrong</h1>
+<div class="banner bad" role="alert"><strong>&#10007; {{ message }}</strong></div>
+<p><a href="{{ url_for('index') }}">Back to start</a></p>
+{% endblock %}

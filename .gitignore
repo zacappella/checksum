@@ -28,3 +28,6 @@ token.json
 .DS_Store
 .idea/
 .vscode/
+
+# Private institution configs (may reveal which institutions you use)
+checksum/institutions/local_*.py

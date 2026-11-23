@@ -5,7 +5,7 @@ StatementConfig, not in code."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 from .models import AccountKind, ParsedStatement, ParsedTransaction, ParseError, Unparsed
@@ -79,13 +79,14 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
     unparsed: list[Unparsed] = []
     active = not cfg.sections
     sign: int | None = None
+    sec_idx: int | None = None
 
     for page, line_no, line in lines:
         if cfg.skip and cfg.skip.search(line):
             continue
-        hit = next((s for s in cfg.sections if s.header.match(line)), None)
+        hit = next(((i, s) for i, s in enumerate(cfg.sections) if s.header.match(line)), None)
         if hit:
-            active, sign = hit.active, hit.sign
+            sec_idx, (active, sign) = hit[0], (hit[1].active, hit[1].sign)
             continue
         if not active:
             continue
@@ -111,14 +112,11 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
             except (ValueError, ParseError):
                 unparsed.append(Unparsed("date_led", page, line_no, line))
                 continue
-            txns.append(ParsedTransaction(posted, cash, desc, page, line_no))
+            txns.append(ParsedTransaction(posted, cash, desc, page, line_no, sec_idx))
         elif MONEY_RE.search(line):
             unparsed.append(Unparsed("money_orphan", page, line_no, line))
         elif txns:
             # Continuation of the previous transaction's description (multi-line merchants).
-            prev = txns[-1]
-            txns[-1] = ParsedTransaction(
-                prev.posted, prev.amount_cents, f"{prev.description} {line.strip()}", prev.page, prev.line_no
-            )
+            txns[-1] = replace(txns[-1], description=f"{txns[-1].description} {line.strip()}")
 
     return ParsedStatement(cfg.institution, cfg.kind, start, end, opening, closing, txns, unparsed, sha)
