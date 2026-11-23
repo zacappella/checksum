@@ -321,3 +321,38 @@ class TestServeKeys(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThemeSwitch(Base):
+    def switch(self, theme, nxt="/reconcile", csrf=None):
+        return self.client.post("/theme", data={"csrf_token": self.csrf if csrf is None else csrf, "theme": theme,
+                                                "next": nxt})
+
+    def setUp(self):
+        super().setUp()
+        self.csrf = self.login()
+
+    def test_choice_is_remembered_and_rendered(self):
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn('<html lang="en">', html)  # system: no attribute, CSS follows the OS
+        self.assertIn('value="system" aria-pressed="true"', html)
+        self.assertIn('name="next" value="/"', html)
+        r = self.switch("dark")
+        self.assertEqual((r.status_code, r.headers["Location"]), (302, "/reconcile"))
+        cookie = r.headers["Set-Cookie"]
+        for part in ("checksum_theme=dark", "HttpOnly", "SameSite=Strict", "Path=/"):
+            self.assertIn(part, cookie)
+        html = self.client.get("/review?month=2026-03").get_data(as_text=True)
+        self.assertIn('<html lang="en" data-theme="dark">', html)
+        self.assertIn('value="dark" aria-pressed="true"', html)
+        self.assertIn('name="next" value="/review?month=2026-03"', html)  # comes back to the same page
+        self.switch("system")
+        self.assertIn('<html lang="en">', self.client.get("/").get_data(as_text=True))
+
+    def test_bad_values_and_no_open_redirect(self):
+        self.assertEqual(self.switch("purple").status_code, 400)
+        for evil in ("//evil.example/x", "https://evil.example", "/\\\\evil.example", "javascript:alert(1)"):
+            self.assertEqual(self.switch("light", nxt=evil).headers["Location"], "/", evil)
+        self.assertEqual(self.switch("dark", csrf="bad").status_code, 403)
+        self.client.set_cookie("checksum_theme", "<script>", domain="localhost")
+        self.assertIn('<html lang="en">', self.client.get("/").get_data(as_text=True))  # junk cookie: ignored

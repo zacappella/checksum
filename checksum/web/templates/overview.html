@@ -1,14 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Overview &middot; Checksum{% endblock %}
 {% block main %}
-<h1>Overview</h1>
+<div class="page-head">
+  <div><p class="eyebrow">Household finances</p><h1>Overview</h1></div>
+</div>
+
+<div class="stats">
+  <div><strong>{{ tiles.accounts }}</strong><span>accounts</span></div>
+  <div><strong>{{ tiles.statements }}</strong><span>statements imported</span></div>
+  <div><strong>{{ tiles.entries }}</strong><span>spending-log entries</span></div>
+  <div class="{{ 't-warn' if tiles.review else 't-ok' }}"><strong>{{ tiles.review }}</strong><span>{{ "to review" if tiles.review else "all reviewed" }}</span></div>
+</div>
 
 {% if not setup_done %}
 <section class="card">
   <h2>Getting started</h2>
   <ol class="steps">
     {% for label, done, href in steps %}
-    <li class="{{ 'done' if done }}">{% if done %}<span aria-hidden="true">&#10003;</span> {{ label }} <span class="muted">(done)</span>
+    <li class="{{ 'done' if done }}">{% if done %}{{ label }} <span class="muted">(done)</span>
         {% else %}<a href="{{ href }}">{{ label }}</a>{% endif %}</li>
     {% endfor %}
   </ol>

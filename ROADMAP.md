@@ -53,7 +53,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 ### Next up (suggested order)
 - [ ] Category taxonomy + sheet-label mapping + cleanup queue (labels include free text like "Mom's Birthday").
 - [ ] Analytics: category trends, recurring/subscription detection, anomalies (robust median/MAD; show confidence given ~6 months of history), what-if.
-- [ ] Import the partner's accounts (a card and a bank) once privacy is decided (Open question 5); until then their sheet rows can't match.
+- [ ] Import the partner's accounts (a card and a bank): decided 2026-11-23 that they're visible to both partners; waiting on the user to download the statements. Until then their sheet rows show as "only in the sheet" (mark them Other account).
 - [ ] Missing statements found by the continuity check: airline card June and August 2026.
 - [ ] Lower priority: first live Google sync (CSV works); CSV/QFX importer; OCR for scanned PDFs; optional Teller adapter.
 
@@ -77,7 +77,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 3. ~~Sheet assumptions~~ Mostly answered (see Sheet format). Still unknown: how splits, cash and refunds are entered.
    _Original note:_ **Sheet assumptions to confirm** (defaults I chose without knowing): spending is typed as *positive* numbers (`spending_sign`); income rows are in categories listed in `income_categories`; headers are Day/Date, Amount, Vendor, Category, Notes (aliases accepted); tabs are named by month. Still unknown: how splits, cash and refunds are entered, and whether layouts changed across months.
 4. ~~UI feedback~~ Ongoing: the user drives the real UI; Claude checks pages in the browser pane.
-5. Privacy between partners: should separate accounts be hidden from the other partner's view, given one machine/one database?
+5. ~~Privacy between partners~~ Answered 2026-11-23: no hiding; both partners see all accounts (one shared view).
 
 ## Session log
 - 2026-11-23 (later): Real data end to end. Multi-statement PDFs (credit union), configs for the real institutions, folder import (CLI + web), reset, account editing, Review/Overview/Issues pages, stable serve URL, spending-log layout support (Payment column, Monthly rows, Google CSV names). Fixed: same-origin form posts refused (`Origin: null`), suggest crash on masked account numbers, cards matched to the wrong account in bulk import, preview not seeing already-imported statements. Then the reconciler + Reconcile page (Review renamed Transactions). 284 tests.

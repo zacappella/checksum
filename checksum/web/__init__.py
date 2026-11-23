@@ -44,7 +44,9 @@ from ..store import (ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejec
 from .analysis import Analysis, analyze_pdf_file
 
 PENDING_TTL = 15 * 60
-SYNC_STALE_DAYS = 7  # the overview nudges you to sync the spending log after this long
+SYNC_STALE_DAYS = 7
+THEMES = ("system", "light", "dark")
+THEME_COOKIE = "checksum_theme"  # the overview nudges you to sync the spending log after this long
 PENDING_MAX = 10
 
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -117,7 +119,23 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     @app.context_processor
     def inject():
-        return {"csrf_token": session.get("csrf", ""), "max_mb": max_mb}
+        theme = request.cookies.get(THEME_COOKIE)
+        # Where the theme switch returns you: this page if it can be reloaded with GET, else the overview.
+        back = request.full_path.rstrip("?") if request.method == "GET" else "/"
+        return {"csrf_token": session.get("csrf", ""), "max_mb": max_mb,
+                "theme": theme if theme in THEMES else "system", "theme_back": back}
+
+    @app.post("/theme")
+    def set_theme():
+        theme = request.form.get("theme", "")
+        if theme not in THEMES:
+            abort(400, "Unknown theme.")
+        back = request.form.get("next", "/")
+        if not back.startswith("/") or back.startswith("//") or "\\" in back:
+            back = "/"  # same-site paths only: never an open redirect
+        resp = redirect(back)
+        resp.set_cookie(THEME_COOKIE, theme, max_age=365 * 24 * 3600, path="/", samesite="Strict", httponly=True)
+        return resp
 
     def error_page(message: str, code: int):
         return render_template("error.html", message=message, code=code), code
@@ -200,8 +218,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
         attention = []  # (level, text, link, link text): what's waiting on you, most important first
         results, decisions, _ = run_reconcile()
+        recon_open = 0
         for month in sorted(results, reverse=True):
             n = sum(f.fingerprint not in decisions for f in results[month].findings)
+            recon_open += n
             if n:
                 attention.append(("warn", f"{month}: {n} difference(s) between the spending log and your statements to review.",
                                   url_for("reconcile_page", month=month), "Reconcile"))
@@ -238,7 +258,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             ("Sync the spending log", bool(tabs), url_for("sheet")),
         ]
         months = st.months()
-        return render_template("overview.html", attention=attention, steps=steps,
+        tiles = dict(accounts=len(accounts), statements=sum(s["statements"] for s in stats.values()),
+                     entries=sum(t["entries"] for t in tabs), review=recon_open + counts["open"])
+        return render_template("overview.html", attention=attention, steps=steps, tiles=tiles,
                                setup_done=all(done for _, done, _ in steps), latest=st.latest_statements(),
                                month=months[0] if months else None, last=last, tabs=tabs, sheet_error=sheet_error,
                                sheet_ok=sheet_cfg is not None)

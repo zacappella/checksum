@@ -23,11 +23,11 @@ accounts.</p>
 
 {% set matched = r.matches | rejectattr("kind", "equalto", "amount_differs") | list %}
 <div class="stats">
-  <div><strong>{{ matched | length }}</strong><span>matched</span></div>
-  <div><strong>{{ r.findings | selectattr("kind", "equalto", "amount_differs") | list | length }}</strong><span>amount differs</span></div>
-  <div><strong>{{ r.findings | selectattr("kind", "equalto", "bank_only") | list | length }}</strong><span>only in statements</span></div>
+  <div class="t-ok"><strong>{{ matched | length }}</strong><span>matched</span></div>
+  <div class="t-warn"><strong>{{ r.findings | selectattr("kind", "equalto", "amount_differs") | list | length }}</strong><span>amount differs</span></div>
+  <div class="t-bad"><strong>{{ r.findings | selectattr("kind", "equalto", "bank_only") | list | length }}</strong><span>only in statements</span></div>
   <div><strong>{{ r.findings | selectattr("kind", "equalto", "sheet_only") | list | length }}</strong><span>only in the sheet</span></div>
-  <div><strong>{{ r.set_aside | length }}</strong><span>transfers &amp; set aside</span></div>
+  <div class="t-muted"><strong>{{ r.set_aside | length }}</strong><span>transfers &amp; set aside</span></div>
 </div>
 <p class="muted">{{ r.sheet_rows }} sheet rows and {{ r.bank_rows }} statement transactions this month. Sheet rows paid from an
    account that isn't imported can't match: mark those <em>Other account</em>.</p>
