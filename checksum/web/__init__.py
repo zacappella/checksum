@@ -263,7 +263,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         labels = [month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown]
         flow_chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
                                           ("Spending", "s-out", [a.flows[m].spending for m in shown])],
-                                 line=("Net", "s-net", [a.flows[m].net for m in shown]),
+                                 line=("Saved", "s-net", [a.flows[m].net for m in shown]),
                                  marks={i for i, m in enumerate(shown) if a.flows[m].partial},
                                  title="Money in and spending by month")
         cats = []
@@ -295,8 +295,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         return render_template("cashflow.html", empty=False, a=a, f=f, month=month, shown=shown, flow_chart=flow_chart,
                                log_rows=log_rows, log_count=len(a.provisional_rows.get(month, [])),
                                balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
-                               categories=category_choices(a), savings_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
-                               saved_rate=round(f.saved * 100 / f.income, 1) if f.income > 0 else None,
+                               categories=category_choices(a), saved_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
                                month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
 
     def category_choices(a) -> list[str]:
@@ -316,7 +315,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         ms = [m for m in a.months if m[:4] == year]
         fl = [a.flows[m] for m in ms]
         tot = dict(income=sum(f.income for f in fl), spending=sum(f.spending for f in fl),
-                   saved=sum(f.saved for f in fl), net=sum(f.net for f in fl))
+                   to_savings=sum(f.to_savings for f in fl), net=sum(f.net for f in fl))
+        tot["everyday"] = tot["net"] - tot["to_savings"]
         spent, income = Counter(), Counter()
         for f in fl:
             spent.update(f.by_category)
@@ -346,8 +346,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 for c, v in sorted(spent.items(), key=lambda kv: -kv[1]) if v]
         labels = [month_label(m, ms) + (" (log)" if a.flows[m].provisional else "") for m in ms]
         chart = charts.bars(labels, [("Money in", "s-in", [f.income for f in fl]), ("Spending", "s-out", [f.spending for f in fl]),
-                                     ("Saved", "s-save", [f.saved for f in fl])],
-                            line=("Net", "s-net", [f.net for f in fl]), marks={i for i, f in enumerate(fl) if f.partial},
+                                     ("Into savings", "s-save", [f.to_savings for f in fl])],
+                            line=("Saved", "s-net", [f.net for f in fl]), marks={i for i, f in enumerate(fl) if f.partial},
                             title=f"Money in, spending and saved by month, {year}")
         pct = lambda v: round(v * 100 / tot["income"], 1) if tot["income"] > 0 else None
         return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
@@ -356,7 +356,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                sources=dict(txn="set on this charge", yours="set for the merchant", sheet="spending log",
                                             learned="learned", rule="rule", none="none"),
                                income=[(c, v) for c, v in income.most_common() if v], chart=chart, n=n,
-                               saved_rate=pct(tot["saved"]), net_rate=pct(tot["net"]),
+                               saved_rate=pct(tot["net"]),
                                provisional=[m for m in ms if a.flows[m].provisional],
                                partial=[m for m in ms if a.flows[m].partial],
                                uncategorized=spent.get(analytics.UNCATEGORIZED, 0))

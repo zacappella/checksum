@@ -17,26 +17,34 @@ Money in and money out, month by month, from your statements.
 
 ## Saved { #saved }
 
-Moving money to savings isn't spending, but it isn't nothing either: it's **saved**, a figure of its own next to the
-net.
+**Saved** is money in minus spending: everything left over in the month, wherever it ended up. A month where
+spending was more than money in is **overspent** instead. Transfers between your own accounts are neither, so moving
+money to savings doesn't change what you saved; it changes *where* it is.
 
-- Money moved into one of your **savings accounts** counts as saved, and money taken out of one counts against it.
-  Transfers between two savings accounts cancel out. Interest and dividends aren't saving, so they don't count.
+The fourth tile shows where it went:
+
+- **Moved into savings**: money moved into your **savings accounts**, less money taken out of them (*taken out of
+  savings* when more came out). Transfers between two savings accounts cancel out; interest and dividends don't count.
+- **Everyday accounts**: the rest of what you saved, the change left in checking and similar accounts. It's negative
+  when you moved more into savings than you had left over: saved $412.27 with $1,100.00 moved into savings means
+  everyday accounts went down $687.73.
+
+Which accounts are savings accounts, and what else counts as moved into savings:
+
 - A bank account named like *savings* or *money market* is a savings account unless you say otherwise; set it on the
   account's page (*Edit this account*), for example for a share you use as a sinking fund.
 - Money going to savings or investments that aren't imported here (a brokerage, a savings account at another bank)
   counts when its category is *Savings*, *Investment* or similar (*Transfer from savings* counts against it).
-- A paycheck deposited straight into a savings account is both money in and saved.
-
-Saved is part of the net (money in minus spending): the rest of the net is what stayed in your everyday accounts.
+- A paycheck deposited straight into a savings account is money in, and moved into savings.
 
 ## The page
 
-- **Tiles** for the chosen month: money in, spending, saved and net, the last two also as a share of money in.
-- **Money in and spending by month**: bars for each month with the net as a line; hover for exact values. A month
+- **Tiles** for the chosen month: money in, spending, saved (with its share of money in) or overspent, and how much
+  of it moved into savings.
+- **Money in and spending by month**: bars for each month with what was saved as a line; hover for exact values. A month
   marked `*` is *partial*: an account's statements don't cover all of it (accounts averaging under $50 a month of
   spending don't count, so an idle card with a missing statement doesn't flag every month). *Numbers* expands the
-  same data as a table, with what was saved each month. The [Year](year.md) page adds it all up.
+  same data as a table, with what was saved and moved into savings each month. The [Year](year.md) page adds it all up.
 - **Where the month's money went**: spending by category, its share of the month, and the **typical** amount (the
   median of earlier months that are well categorized).
 - **Give these merchants a category**: the biggest uncategorized merchants of the last three months, each with a box

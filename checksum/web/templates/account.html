@@ -26,12 +26,13 @@
     {% if account.kind == "bank" %}
     <label for="savings">Savings account</label>
     <select id="savings" name="savings">
-      <option value="1"{{ " selected" if account.is_savings }}>Yes: money moved into it counts as saved</option>
+      <option value="1"{{ " selected" if account.is_savings }}>Yes: money moved into it counts as "into savings"</option>
       <option value="0"{{ " selected" if not account.is_savings }}>No: an everyday account</option>
     </select>
-    <p class="muted">Transfers between your accounts are never spending. Into a savings account, they count as
-       <strong>saved</strong> on Cash flow and Year (out of one, as saved money being used); interest and dividends
-       don't count. Accounts named like savings or money market are savings accounts until you choose.</p>
+    <p class="muted">Transfers between your accounts are never spending. Cash flow and Year split what you saved
+       (money in minus spending) into the part moved <strong>into savings accounts</strong> and the rest; transfers
+       out of a savings account count against it, interest and dividends don't count. Accounts named like savings or
+       money market are savings accounts until you choose.</p>
     {% endif %}
     <button type="submit">Save</button>
   </form>

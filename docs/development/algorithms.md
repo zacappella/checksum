@@ -70,7 +70,9 @@ account and row hash).
   recurring-charge names to the new keys (an old key goes to the new key its charges now have). Where merged names
   had different categories, the one covering more charges was kept and the other is listed under **Merchants
   merged** on the Categories page; two names for one recurring charge keep the later one.
-- **Saved**: per month, the sum of every transaction on a savings account except those set aside as interest or
+- **Saved** (shown on Cash flow and Year) is money in minus spending (`MonthFlow.net`); negative is *overspent*.
+- **Moved into savings** (`to_savings`; the rest of saved is `everyday`): per month, the sum of every transaction on
+  a savings account except those set aside as interest or
   dividends (the `ignore_patterns`), plus, on other accounts, minus the amount of each transaction whose category is
   a savings label (*Savings*, *Savings transfer*, *Transfer to/from savings*, *Investment(s)*, *Saved*) and that
   isn't one leg of a transfer pair. In a provisional month: minus the amount of each sheet row with a savings label.

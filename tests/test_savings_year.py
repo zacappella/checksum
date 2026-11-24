@@ -22,23 +22,23 @@ class TestSaved(unittest.TestCase):
                 T(SAVINGS, 2026, 9, 30, 1234, "Dividend Deposit"),
                 T(CHECKING, 2026, 9, 10, -12000, "CORNER GROCER")]
         f = self.build(bank).flows["2026-09"]
-        self.assertEqual((f.income, f.spending, f.saved, f.net, f.kept), (500000, 12000, 50000, 488000, 438000))
+        self.assertEqual((f.income, f.spending, f.to_savings, f.net, f.everyday), (500000, 12000, 50000, 488000, 438000))
 
     def test_paycheck_into_savings_is_income_and_saved(self):
         f = self.build([T(SAVINGS, 2026, 9, 1, 100000, "DIRECT DEPOSIT ACME")]).flows["2026-09"]
-        self.assertEqual((f.income, f.saved), (100000, 100000))
+        self.assertEqual((f.income, f.to_savings), (100000, 100000))
 
     def test_savings_categories_for_accounts_not_imported(self):
         bank = [T(CHECKING, 2026, 9, 3, -25000, "BROKERCO BUY"), T(CHECKING, 2026, 9, 4, 5000, "BROKERCO SELL")]
         a = self.build(bank, merchant_categories={"BROKERCO BUY": "Investment", "BROKERCO SELL": "Transfer from savings"})
         f = a.flows["2026-09"]
-        self.assertEqual((f.spending, f.income, f.saved), (0, 0, 20000))
+        self.assertEqual((f.spending, f.income, f.to_savings), (0, 0, 20000))
         self.assertTrue(all(t.flow == "excluded" for t in a.txns))
 
     def test_a_categorized_transfer_to_an_imported_account_counts_once(self):
         bank = [T(CHECKING, 2026, 9, 2, -80000, "Transfer to Share 0002"), T(SAVINGS, 2026, 9, 2, 80000, "Transfer from Share 0001")]
         a = self.build(bank, merchant_categories={"Transfer to": "Savings", "Transfer from": "Savings"})
-        self.assertEqual(a.flows["2026-09"].saved, 80000)
+        self.assertEqual(a.flows["2026-09"].to_savings, 80000)
 
     def test_months_from_the_spending_log(self):
         sheet = [SheetRow("n|1", "Nov", 2026, 11, 2, date(2026, 11, 3), True, -50000, "Credit union", "Savings"),
@@ -47,7 +47,7 @@ class TestSaved(unittest.TestCase):
         a = build([T(CARD, 2026, 10, 5, -2000, "GROCER")], months_statements(CARD, months=((2026, 10),)), sheet, [],
                   [(2026, 11)], covered_until=date(2026, 10, 31))
         f = a.flows["2026-11"]
-        self.assertEqual((f.saved, f.income, f.spending, f.income_by), (30000, 300000, 0, {"Salary": 300000}))
+        self.assertEqual((f.to_savings, f.income, f.spending, f.income_by), (30000, 300000, 0, {"Salary": 300000}))
 
     def test_labels(self):
         self.assertTrue(all(is_savings(x) for x in ("Savings", "savings transfer", "Investments")))

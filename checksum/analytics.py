@@ -142,9 +142,9 @@ class MonthFlow:
     by_category: dict[str, int] = field(default_factory=dict)
     partial: list[str] = field(default_factory=list)  # accounts whose statements don't cover the whole month
     categorized: int = 0  # spending that has a category
-    # Net money put into savings: moved into your savings accounts (interest and dividends aside), plus money
-    # categorized as savings or investment going to accounts not imported here. Not spending; part of the net.
-    saved: int = 0
+    # The part of the surplus moved into savings: money into your savings accounts (interest and dividends aside),
+    # plus money categorized as savings or investment going to accounts not imported here. Not spending.
+    to_savings: int = 0
     income_by: dict[str, int] = field(default_factory=dict)  # money in by category
     # No statements cover this month yet: the figures come from the spending log (provisional until they arrive).
     provisional: bool = False
@@ -155,12 +155,13 @@ class MonthFlow:
 
     @property
     def net(self) -> int:
+        """What was saved: money in minus spending (negative: overspent). Shown as "Saved"."""
         return self.income - self.spending
 
     @property
-    def kept(self) -> int:
-        """Net left in everyday accounts after what was saved."""
-        return self.net - self.saved
+    def everyday(self) -> int:
+        """The rest of the surplus, after what moved into savings: the change left in everyday accounts."""
+        return self.net - self.to_savings
 
 
 @dataclass
@@ -334,9 +335,9 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
     for t in txns:
         if t.account_id in savings_accounts:
             if not t.excluded_why.startswith("ignored by rule"):  # interest and dividends are growth, not saving
-                flows[t.month].saved += t.amount_cents
+                flows[t.month].to_savings += t.amount_cents
         elif is_savings(t.category) and not t.excluded_why.startswith(("transfer from", "transfer to")):
-            flows[t.month].saved -= t.amount_cents  # to (or back from) savings that aren't imported
+            flows[t.month].to_savings -= t.amount_cents  # to (or back from) savings that aren't imported
     for t in counted:
         f = flows[t.month]
         if t.flow == "income":
@@ -356,7 +357,7 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         for s in rows:
             cat = cz.canonical(s.category)
             if is_savings(cat):
-                f.saved -= s.amount_cents
+                f.to_savings -= s.amount_cents
             if not_spending(cat):
                 continue
             if s.amount_cents > 0 and "refund" not in cat.lower():  # a refund reduces spending
