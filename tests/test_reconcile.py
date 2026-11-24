@@ -54,18 +54,18 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(got, {"2026-09": [date(2026, 9, 29)], "2026-10": [date(2026, 10, 29)]})
 
     def test_split_charge(self):
-        r = run([S(12, -7500, "Sprouts")], [B(3, 12, -7410, "SPROUTS 12 MAIN", 2, "Card"), B(3, 12, -90, "SPROUTS 12 MAIN", 2, "Card"),
+        r = run([S(12, -7500, "Garden Center")], [B(3, 12, -7410, "GARDEN CENTER 12", 2, "Card"), B(3, 12, -90, "GARDEN CENTER 12", 2, "Card"),
                                            B(3, 12, -90, "OTHER SHOP", 2, "Card")])
         m = r["2026-03"].matches
         self.assertEqual((m[0].kind, sorted(b.amount_cents for b in m[0].bank)), ("split", [-7410, -90]))
         self.assertEqual([f.bank[0].description for f in r["2026-03"].findings], ["OTHER SHOP"])
 
     def test_amount_differs_needs_the_vendor_and_a_small_difference(self):
-        r = run([S(1, -6999, "Xfinity", known=False), S(20, -4800, "Noodle Bar"), S(20, -1000, "Shoes")],
-                [B(3, 13, -7099, "ACH COMCAST-XFINITY"), B(3, 21, -6120, "TST*NOODLE BAR"), B(3, 20, -1100, "GROCER")])
+        r = run([S(1, -6999, "Fibernet", known=False), S(20, -4800, "Noodle Bar"), S(20, -1000, "Shoes")],
+                [B(3, 13, -7099, "ACH FIBERNET-INTERNET"), B(3, 21, -6120, "TST*NOODLE BAR"), B(3, 20, -1100, "GROCER")])
         f = {x.kind: x for x in r["2026-03"].findings if x.kind == "amount_differs"}
         diffs = sorted(x.sheet.vendor for x in r["2026-03"].findings if x.kind == "amount_differs")
-        self.assertEqual(diffs, ["Noodle Bar", "Xfinity"])  # tip of 28% still counts
+        self.assertEqual(diffs, ["Fibernet", "Noodle Bar"])  # a 27.5% tip still counts
         self.assertIn("sheet_only", kinds(r["2026-03"]))  # Shoes vs GROCER: no shared vendor word
         self.assertTrue(f)
 
@@ -80,7 +80,7 @@ class TestMatching(unittest.TestCase):
 
     def test_a_sheet_row_that_records_a_transfer_still_matches_it(self):
         bank = [B(3, 5, 80000, "Deposit Transfer from Share 0007", 1, "Checking"), B(3, 5, -80000, "Withdrawal Transfer to Share 0004", 3, "Savings")]
-        r = run([S(5, 80000, "ExampleFCU")], bank)["2026-03"]
+        r = run([S(5, 80000, "Maple CU")], bank)["2026-03"]
         self.assertEqual(len(r.matches), 1)
         self.assertEqual(r.matches[0].bank[0].account, "Checking")
         self.assertEqual(r.findings, [])
@@ -99,8 +99,8 @@ class TestMatching(unittest.TestCase):
         self.assertEqual(len(set(a)), 2)
 
     def test_custom_rules(self):
-        bank = [B(3, 5, -50000, "APPLE CASH SENT MONEY"), B(3, 31, 8, "Dividend Deposit")]
-        r = run([], bank, rules=Rules(transfer_patterns=(r"apple cash",), ignore_patterns=()))["2026-03"]
+        bank = [B(3, 5, -50000, "PAYPAL TRANSFER"), B(3, 31, 8, "Dividend Deposit")]
+        r = run([], bank, rules=Rules(transfer_patterns=(r"paypal transfer",), ignore_patterns=()))["2026-03"]
         self.assertEqual([f.bank[0].description for f in r.findings], ["Dividend Deposit"])
 
 
@@ -110,8 +110,8 @@ class TestRulesConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "c.toml"
             self.assertEqual(load_reconcile_rules(p).ignore_patterns, ("^dividend deposit\\b",))  # no file: defaults
-            p.write_text('[reconcile]\ntransfer_patterns = ["apple cash"]\n')
-            self.assertEqual(load_reconcile_rules(p).transfer_patterns, ("apple cash",))
+            p.write_text('[reconcile]\ntransfer_patterns = ["paypal transfer"]\n')
+            self.assertEqual(load_reconcile_rules(p).transfer_patterns, ("paypal transfer",))
             for bad in ('[reconcile]\ntransfer_patterns = ["("]\n', '[reconcile]\nignore = []\n', '[reconcile]\nignore_patterns = "x"\n'):
                 p.write_text(bad)
                 with self.assertRaises(ConfigError):

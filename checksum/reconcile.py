@@ -137,7 +137,7 @@ def _words(text: str) -> set[str]:
 
 
 def _vendor_hit(vendor: str, description: str) -> bool:
-    """Any 3+ letter word of the sheet's vendor appears in the bank description ("Xfinity" in "COMCAST-XFINITY")."""
+    """Any 3+ letter word of the sheet's vendor appears in the bank description ("Fibernet" in "ACH FIBERNET-INTERNET")."""
     desc = description.lower()
     return any(w in desc for w in _words(vendor) - {"the", "and", "inc", "llc", "com", "www", "store"})
 

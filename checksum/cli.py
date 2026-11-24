@@ -361,10 +361,10 @@ def main(argv: list[str] | None = None) -> int:
     q = asub.add_parser("edit", help="change an account's name, institution, type, owner or last4")
     q.add_argument("account", help="account name or id")
     q.add_argument("--name")
-    q.add_argument("--institution", help="as statements are read, e.g. 'Apple Card' or 'ExampleFCU' (see: parse PDF)")
+    q.add_argument("--institution", help="as statements are read, e.g. 'Maple Credit Union' (see: parse PDF)")
     q.add_argument("--kind", choices=["bank", "card"])
     q.add_argument("--owner", choices=["me", "partner", "joint"])
-    q.add_argument("--last4", help='last four digits (a credit-union share id like 0004); "" clears it')
+    q.add_argument("--last4", help='last four digits (a credit-union share id like 0001); "" clears it')
     q.set_defaults(fn=cmd_accounts_edit)
     q = asub.add_parser("list", help="list accounts")
     q.set_defaults(fn=cmd_accounts_list)
@@ -373,7 +373,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("pdf")
     p.add_argument("--account", action="append", metavar="[KEY=]ACCOUNT",
                    help="account name or id; for a PDF holding several statements, KEY=ACCOUNT per statement (KEY is "
-                        "the printed account id or name, e.g. 0004=Checking). Repeatable. Sub-accounts not named are "
+                        "the printed account id or name, e.g. 0001=Checking). Repeatable. Sub-accounts not named are "
                         "matched to an account whose last4 is their id, or skipped")
     p.add_argument("--replace", action="store_true", help="re-import a period that is already stored")
     p.set_defaults(fn=cmd_import)

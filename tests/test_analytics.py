@@ -30,9 +30,9 @@ def months_statements(*accts, months=((2026, 7), (2026, 8), (2026, 9), (2026, 10
 
 class TestMerchantKey(unittest.TestCase):
     def test_names(self):
-        for desc, key in [("ACH Withdrawal COMCAST-XFINITY CABLE SVCS 800-266", "COMCAST-XFINITY CABLE"),
-                          ("FOOD LION #1234 100 Main Street", "FOOD LION"),
-                          ("POS MCDONALD'S F54321 OF NY 000012345600", "MCDONALD'S OF"),
+        for desc, key in [("ACH Withdrawal FIBERNET-INTERNET SVCS 800-555", "FIBERNET-INTERNET SVCS"),
+                          ("FRESHMART #22 RIVERTON", "FRESHMART RIVERTON"),
+                          ("POS BURGER BARN F54321 OF NY 000012345600", "BURGER BARN"),
                           ("TST*NOODLE BAR 1200 River Rd", "NOODLE BAR"),
                           ("1ST CLASS MOVING AND S140 WALNUT", "1ST CLASS"),
                           ("Debit COSTCO *ANNUAL RENEWAL 600100200303", "COSTCO ANNUAL")]:
@@ -44,7 +44,7 @@ class TestModel(unittest.TestCase):
         bank = [T(CHECKING, 2026, 9, 2, 500000, "PAYROLL ACME"), T(SAVINGS, 2026, 9, 3, -90000, "SAVINGS FEE TEST"),
                 T(CHECKING, 2026, 9, 4, -60000, "RENT CO"),
                 T(CHECKING, 2026, 9, 5, -40000, "APPLECARD PAYMENT"), T(CARD, 2026, 9, 5, 40000, "Internet transfer from account"),
-                T(CARD, 2026, 9, 10, -12000, "FOOD LION #1"), T(CARD, 2026, 9, 20, 2000, "FOOD LION #1 RETURN"),
+                T(CARD, 2026, 9, 10, -12000, "FRESHMART #1"), T(CARD, 2026, 9, 20, 2000, "FRESHMART #1 RETURN"),
                 T(CHECKING, 2026, 9, 30, 12, "Dividend Deposit"),
                 T(CHECKING, 2026, 10, 1, -100000, "Transfer to Share 0007"), T(SAVINGS, 2026, 10, 1, 100000, "Transfer from Share 0004")]
         a = build(bank, months_statements(CHECKING, SAVINGS, CARD, months=((2026, 9),)))
@@ -65,14 +65,14 @@ class TestModel(unittest.TestCase):
         self.assertEqual(build(bank, stmts).flows["2026-09"].partial, ["Travel Card"])
 
     def test_categories_yours_then_sheet_then_learned(self):
-        bank = [T(CARD, 2026, 9, 3, -4500, "SAFEWAY #12"), T(CARD, 2026, 10, 8, -3000, "SAFEWAY #12"),
+        bank = [T(CARD, 2026, 9, 3, -4500, "GREENGROCER #12"), T(CARD, 2026, 10, 8, -3000, "GREENGROCER #12"),
                 T(CARD, 2026, 10, 9, -1500, "MYSTERY SHOP"), T(CARD, 2026, 10, 10, -2500, "TOLL ROAD")]
-        sheet = [SheetRow("t|1", "Sep", 2026, 9, 2, date(2026, 9, 3), True, -4500, "Safeway", "Groceries")]
+        sheet = [SheetRow("t|1", "Sep", 2026, 9, 2, date(2026, 9, 3), True, -4500, "Greengrocer", "Groceries")]
         from checksum.reconcile import BankRow
         rows = [BankRow(f"x|{b['id']}", b["id"], b["account_id"], b["account"], b["posted"], b["amount_cents"], b["description"]) for b in bank]
         a = build(bank, months_statements(CARD), sheet, rows, [(2026, 9)], merchant_categories={"TOLL ROAD": "Car"})
         got = {t.description: (t.category, t.category_source) for t in a.txns if t.posted.month == 10 or t.posted.day == 3}
-        self.assertEqual(got["SAFEWAY #12"], ("Groceries", "learned"))  # the Oct one; Sep is from the sheet
+        self.assertEqual(got["GREENGROCER #12"], ("Groceries", "learned"))  # the Oct one; Sep is from the sheet
         self.assertEqual([t.category_source for t in a.txns if t.posted == date(2026, 9, 3)], ["sheet"])
         self.assertEqual(got["MYSTERY SHOP"], ("Uncategorized", "none"))
         self.assertEqual(got["TOLL ROAD"], ("Car", "yours"))
@@ -103,12 +103,12 @@ class TestRecurringAndInsights(unittest.TestCase):
         return build(bank, months_statements(CHECKING, CARD, CARD2, months=months), merchant_categories=cats)
 
     def test_recurring_steady_monthly_but_not_a_frequent_store(self):
-        bank = monthly("COMCAST-XFINITY CABLE", [6999, 6999, 6999, 7099]) + monthly("NETFLIX.COM", [1549] * 5)
+        bank = monthly("FIBERNET-INTERNET SVCS", [6999, 6999, 6999, 7099]) + monthly("NETFLIX.COM", [1549] * 5)
         for m in (5, 6, 7, 8):  # a convenience store: several visits a month at random amounts
             bank += [T(CARD, 2026, m, d, -a, "CORNER MART") for d, a in ((2, 349), (9, 4772), (20, 4780), (27, 512))]
         r = {x.merchant: x for x in find_recurring(self.analysis(bank).txns)}
-        self.assertEqual(set(r), {"COMCAST-XFINITY CABLE", "NETFLIX.COM"})
-        self.assertTrue(r["COMCAST-XFINITY CABLE"].increased)
+        self.assertEqual(set(r), {"FIBERNET-INTERNET SVCS", "NETFLIX.COM"})
+        self.assertTrue(r["FIBERNET-INTERNET SVCS"].increased)
         self.assertFalse(r["NETFLIX.COM"].increased)
         self.assertEqual(r["NETFLIX.COM"].annual_cents, 1549 * 12)
 
@@ -133,9 +133,9 @@ class TestRecurringAndInsights(unittest.TestCase):
         self.assertEqual([i for i in insights(self.analysis(noisy, cats=cats)) if i.kind == "spike"], [])
 
     def test_small_purchases_and_uncategorized(self):
-        bank = [T(CARD, 2026, 10, d, -650, "MCDONALDS F54321") for d in (1, 5, 9, 14, 19, 25)]
+        bank = [T(CARD, 2026, 10, d, -650, "BURGER BARN F54321") for d in (1, 5, 9, 14, 19, 25)]
         found = {i.kind: i for i in insights(self.analysis(bank))}
-        self.assertEqual(found["small_purchases"].title, "Mcdonalds: 6 small purchases in 90 days")
+        self.assertEqual(found["small_purchases"].title, "Burger Barn: 6 small purchases in 90 days")
         self.assertEqual(found["small_purchases"].annual_cents, 3900 * 365 // 90 // 2)
         self.assertIn("$39.00 of spending has no category", found["uncategorized"].title)
 
@@ -177,7 +177,7 @@ class PagesBase(Base):
                     sid = st.conn.execute("INSERT INTO statements (account_id, source_sha256, period_start, period_end, opening_cents, "
                                           "closing_cents, txn_count, imported_at) VALUES (?,?,?,?,0,?,0,'t')",
                                           (a.id, "h", f"{y}-{m:02d}-01", f"{y}-{m:02d}-{last}", closing)).lastrowid
-                    rows = ([(f"{y}-{m:02d}-02", 500000, "PAYROLL"), (f"{y}-{m:02d}-13", -6999 if m < 10 else -7099, "COMCAST-XFINITY CABLE")]
+                    rows = ([(f"{y}-{m:02d}-02", 500000, "PAYROLL"), (f"{y}-{m:02d}-13", -6999 if m < 10 else -7099, "FIBERNET-INTERNET SVCS")]
                             if a is chk else
                             [(f"{y}-{m:02d}-05", -20000 if m < 10 else -45000, "GROCER #1"), (f"{y}-{m:02d}-09", -3000, "MYSTERY SHOP")])
                     for posted, cents, desc in rows:
@@ -187,7 +187,7 @@ class PagesBase(Base):
                             "VALUES (?,?,?,?,?,?)", (card.id, sid, "2026-10-20", -9900, "ANNUAL MEMBERSHIP FEE", "fee"))
             st.conn.commit()
             st.set_merchant_category("GROCER", "Groceries")
-            st.set_merchant_category("COMCAST-XFINITY CABLE", "Utilities")
+            st.set_merchant_category("FIBERNET-INTERNET SVCS", "Utilities")
 
     def get(self, url, **q):
         r = self.client.get(url, query_string=q)
@@ -221,7 +221,7 @@ class TestPages(PagesBase):
         code, html = self.get("/trends")
         self.assertEqual(code, 200)
         self.assertIn('class="chip up">+125%', html)  # Groceries 450 vs 200
-        self.assertIn("Comcast-xfinity Cable", html)  # recurring
+        self.assertIn("Fibernet-internet Svcs", html)  # recurring
         self.assertIn('class="chip up">price up', html)
         self.assertIn('class="spark"', html)
 
@@ -229,7 +229,7 @@ class TestPages(PagesBase):
         code, html = self.get("/insights")
         self.assertEqual(code, 200)
         self.assertIn("Visa: $99.00 annual fee", html)
-        self.assertIn("Comcast-xfinity Cable went up: $69.99 to $70.99", html)
+        self.assertIn("Fibernet-internet Svcs went up: $69.99 to $70.99", html)
         self.assertIn("Groceries: $450.00 in 2026-10, typically $200.00", html)
         self.assertNotIn("Grocer went up", html)  # $200 -> $450 at a grocer isn't a price rise
         fps = re.findall(r'name="fingerprint" value="([0-9a-f]+)"', html)
@@ -285,21 +285,21 @@ class TestRecurringStreams(unittest.TestCase):
 
     def test_habits_are_not_recurring_and_stopped_streams_are_flagged(self):
         pizza = [T(CARD, 2026, m, 9, -a, "PIZZA PLACE") for m, a in ((5, 4691), (6, 4374), (7, 4870), (8, 5112), (9, 4490))]
-        loan = monthly("SOLARCO", [8500] * 4, day=2)  # May-Aug, then nothing
+        loan = monthly("SOLAR LEASE CO", [8500] * 4, day=2)  # May-Aug, then nothing
         a = build(pizza + loan + [T(CHECKING, 2026, 10, 30, -100, "LAST THING")], self.stmts)
-        self.assertEqual([r.merchant for r in a.recurring], ["SOLARCO"])
+        self.assertEqual([r.merchant for r in a.recurring], ["SOLAR LEASE"])
         r = a.recurring[0]
         self.assertEqual((r.next_date, r.stopped(a.as_of)), (date(2026, 9, 2), True))
         self.assertFalse(r.stopped(date(2026, 9, 5)))
 
     def test_sheet_line_comes_from_reconciliation(self):
         from checksum.reconcile import BankRow
-        bank = monthly("JPMorgan Chase Ext Trnsfr", [41236] * 3, day=3, start=(2026, 8))
-        sheet = [SheetRow(f"t|{m}", f"M{m}", 2026, m, 2, date(2026, m, 1), False, -41236, "Chase", "Loan") for m in (8, 9, 10)]
+        bank = monthly("EVERGREEN AUTO FINANCE", [41236] * 3, day=3, start=(2026, 8))
+        sheet = [SheetRow(f"t|{m}", f"M{m}", 2026, m, 2, date(2026, m, 1), False, -41236, "Evergreen Auto", "Car") for m in (8, 9, 10)]
         rows = [BankRow(f"x|{b['id']}", b["id"], b["account_id"], b["account"], b["posted"], b["amount_cents"], b["description"]) for b in bank]
         a = build(bank, self.stmts, sheet, rows, [(2026, 8), (2026, 9), (2026, 10)])
-        self.assertEqual(a.recurring[0].sheet, ["Chase · Loan · Monthly"])
-        self.assertEqual(a.recurring[0].category, "Loan")
+        self.assertEqual(a.recurring[0].sheet, ["Evergreen Auto · Car · Monthly"])
+        self.assertEqual(a.recurring[0].category, "Car")
 
 
 class TestRecurringNames(PagesBase):
@@ -318,15 +318,21 @@ class TestRecurringNames(PagesBase):
     def test_naming_from_the_trends_page(self):
         _, html = self.get("/trends")
         self.assertIn('<h2 id="recurring">', html)
-        self.assertIn("Xfinity · Utilities", html) if "Xfinity" in html else None
-        anchor = re.search(r'name="merchant" value="COMCAST-XFINITY CABLE">\s*<input type="hidden" name="anchor" value="(\d+)"', html).group(1)
-        r = self.post("/recurring/name", {"merchant": "COMCAST-XFINITY CABLE", "anchor": anchor, "name": "Home internet",
+        anchor = re.search(r'name="merchant" value="FIBERNET-INTERNET SVCS">\s*<input type="hidden" name="anchor" value="(\d+)"', html).group(1)
+        r = self.post("/recurring/name", {"merchant": "FIBERNET-INTERNET SVCS", "anchor": anchor, "name": "Home internet",
                                           "next": "/trends#r-1"})
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/trends#r-1"))
         _, html = self.get("/trends")
         self.assertIn("<h3>Home internet", html)
-        self.assertIn("Comcast-xfinity Cable &middot; Checking", html)  # the bank's name stays visible
+        self.assertIn("Fibernet-internet Svcs &middot; Checking", html)  # the bank's name stays visible
         self.assertIn("Home internet went up", self.get("/insights")[1])  # used in Insights too
         self.assertEqual(self.post("/recurring/name", {"merchant": "X", "anchor": "abc", "name": "n"}).status_code, 400)
         r = self.post("/recurring/name", {"merchant": "X", "anchor": "100", "name": "n", "next": "//evil.example"})
         self.assertEqual(r.headers["Location"], "/trends#recurring")
+
+
+class TestPriceRiseStaysVisible(unittest.TestCase):
+    def test_rise_two_months_ago_is_still_flagged(self):
+        bank = monthly("STREAMLY.COM", [1549, 1549, 1549, 1549, 1699, 1699], acct=CARD)
+        r = build(bank, months_statements(CARD, months=((2026, 5), (2026, 6), (2026, 7), (2026, 8), (2026, 9), (2026, 10)))).recurring[0]
+        self.assertEqual((r.previous_cents, r.last_cents, r.increased), (1549, 1699, True))

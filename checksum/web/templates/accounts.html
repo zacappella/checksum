@@ -22,7 +22,7 @@ after their balances tie out.</p>
 <h2>Add an account</h2>
 <form class="card" method="post" action="{{ url_for('accounts') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label for="name">Name (e.g. Joint checking, Travel Visa)</label>
+  <label for="name">Name (e.g. Joint checking, Alex's Visa)</label>
   <input id="name" name="name" required maxlength="60">
   <label for="institution">Institution</label>
   <input id="institution" name="institution" maxlength="60" list="institutions">

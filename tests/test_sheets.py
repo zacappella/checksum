@@ -387,8 +387,8 @@ class TestExcelInDrive(SyncBase):
         ws.title = "Budget"
         acct = '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)'
         ws.append(["Date", "Cost", "Merchant", "Category", "Payment"])
-        ws.append(["Monthly", 412.36, "Chase", "Loan", None])
-        ws.append([7, 0, "Employer", "Salary", 3250.25])
+        ws.append(["Monthly", 412.36, "Evergreen Auto", "Car", None])
+        ws.append([7, 0, "Employer", "Salary", 3250.00])
         ws.append([9, 12.3399999, "Cafe", "Food", None])
         ws.append(["NOTES", "Pulled $500 from savings", None, None, None])
         for row in ws.iter_rows(min_row=2, min_col=2, max_col=2):
@@ -417,8 +417,8 @@ class TestExcelInDrive(SyncBase):
         src = sh.GoogleDriveFolderSource(FOLDER, session=d)
         self.assertEqual(src.list_tabs(), ["July - Budget", "July - Chart data", "Template - Budget", "Template - Chart data"])
         rows = src.read_tabs(["July - Budget"])["July - Budget"]
-        self.assertEqual(rows[1], ["Monthly", "412.36", "Chase", "Loan"])
-        self.assertEqual(rows[2], ["7", "-", "Employer", "Salary", "3250.25"])  # the accounting zero shows as "-"
+        self.assertEqual(rows[1], ["Monthly", "412.36", "Evergreen Auto", "Car"])
+        self.assertEqual(rows[2], ["7", "-", "Employer", "Salary", "3250"])  # the accounting zero shows as "-"
         self.assertEqual(rows[3][:2], ["9", "12.34"])
         self.assertEqual(len(rows), 5)  # trailing empty row dropped
         downloads = [c for c in d.calls if c[1] and c[1].get("alt") == "media"]
@@ -428,4 +428,4 @@ class TestExcelInDrive(SyncBase):
         self.assertEqual((july.entries, july.errors), (3, 0))
         self.assertIn("Template - Budget", r.ignored_tabs)
         amounts = sorted(e["amount_cents"] for e in self.store.sheet_entries("July - Budget"))
-        self.assertEqual(amounts, [-41236, -1234, 325025])
+        self.assertEqual(amounts, [-41236, -1234, 325000])

@@ -1,0 +1,50 @@
+# Trends and recurring charges
+
+How spending is changing, and the charges that come back every month.
+
+![Trends](../assets/screenshots/trends.png#only-light)
+![Trends](../assets/screenshots/trends-dark.png#only-dark)
+
+## Categories over time
+
+Each category over the last six months as a sparkline, this month's amount, its **typical** month and the change.
+Changes above 20% are highlighted.
+
+- **Typical** is the median of earlier months, so one unusual month (a big purchase) doesn't skew it.
+- Only months where at least **70% of spending has a category** count toward typical. The pills at the top show each
+  month's coverage; months below 70% are marked. Categorizing merchants on [Cash flow](cash-flow.md) brings older months
+  in.
+- A typical based on fewer than three months is marked *tentative* (†).
+
+All amounts come from your statements; the spending log only contributes categories.
+
+## Top merchants
+
+The biggest merchants of the last three months, with a sparkline of the last six.
+
+## Recurring charges { #recurring }
+
+Charges that come back at a steady amount about once a month.
+
+![Recurring charges](../assets/screenshots/recurring.png#only-light)
+![Recurring charges](../assets/screenshots/recurring-dark.png#only-dark)
+
+Each card shows:
+
+| Field | Meaning |
+|---|---|
+| Name | Yours, if you gave it one; otherwise the merchant. The bank's merchant, account and category are shown below it. |
+| Amount | The usual monthly amount and the yearly total |
+| In your sheet | The spending-log line it was matched to, for example *Evergreen Auto · Car · Monthly*, so you can find it on both sides. "Not found in synced months" means it has never been logged. |
+| Usually | The usual day of the month |
+| Last charge / Next expected | When it last posted and when it's due next |
+| Badges | **price up** when the amount rose; **stopped?** when it's well overdue (a paid-off loan, a cancellation, or a move to another account) |
+
+**Naming.** Type a name (for example *Car loan*) and click **Save name**. The name appears everywhere the charge does:
+on Trends, in Insights and in the Cash flow lists. A name is tied to the merchant and its usual amount, so it survives
+small price changes (within 15%), and two loans at the same servicer can have different names.
+
+**What counts as recurring.** At least three different months; about a month apart; nearly the same amount as the month
+before (within 3%, with an occasional price change allowed). A merchant's charges are split by amount first, so two
+separate payments to one company are two recurring charges. A store you visit often isn't treated as a subscription,
+even when some purchases happen to repeat an amount.

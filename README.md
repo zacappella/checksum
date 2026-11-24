@@ -4,6 +4,10 @@ Local-first personal finance verifier. Current modules: local-only PDF statement
 a local SQLite store (accounts, imported statements), a read-only Google Sheets / CSV spending-log reader, and a local
 web workbench. See ROADMAP.md for status.
 
+**Documentation:** Markdown in `docs/`, built with [Zensical](https://zensical.org) (`zensical.toml`). Install with
+`pip install -e ".[docs]"`, then `zensical serve` (live preview) or `zensical build` (static site in `site/`).
+Screenshots come only from fictional demo data: `scripts/seed_demo.py` and `scripts/docs_screenshots.py`.
+
 Parses bank/card statement PDFs into signed integer-cent transactions and
 **rejects any parse that doesn't tie out to the statement's printed balances**.
 
@@ -12,7 +16,7 @@ Parses bank/card statement PDFs into signed integer-cent transactions and
     python -m checksum parse statement.pdf --dump-text  # print extracted lines
     python -m checksum suggest statement.pdf --install  # draft + install a config for a new institution
     python -m checksum accounts add "Joint checking" --institution ACME --kind bank --owner joint
-    python -m checksum accounts edit "Joint checking" --institution ExampleFCU --last4 0004   # fix how imports find it
+    python -m checksum accounts edit "Joint checking" --institution "Maple Credit Union" --last4 0001   # fix how imports find it
     python -m checksum import statement.pdf --account "Joint checking"   # stores it only if balances tie out
     python -m checksum import-folder ~/statements --dry-run   # import every PDF into its matching account
     python -m checksum reset                          # delete the local database and start fresh (asks first)
@@ -40,7 +44,7 @@ checking, savings, and so on). A config can claim only some pages (`pages`) and 
 header line (`segment`); a module can define `CONFIGS = [...]` for the separate documents. Each account is checked
 and imported on its own: the web UI gives each its own Import button (preselecting the account whose last-4 equals
 the printed sub-account id), and the CLI takes `--account KEY=ACCOUNT` per account
-(`import july.pdf --account 0004=Checking`). If a page that lists transactions is read by no config, the PDF is
+(`import july.pdf --account 0001=Checking`). If a page that lists transactions is read by no config, the PDF is
 rejected rather than silently dropping accounts. See `tests/example_institutions/example_credit_union.py`.
 
 ## New institutions: `suggest`

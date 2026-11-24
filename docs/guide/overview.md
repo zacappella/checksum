@@ -1,0 +1,52 @@
+# Overview
+
+The Overview is the home page. It answers one question: **what needs my attention?**
+
+![Overview](../assets/screenshots/overview.png#only-light)
+![Overview](../assets/screenshots/overview-dark.png#only-dark)
+
+## Tiles
+
+| Tile | Meaning |
+|---|---|
+| accounts | Accounts you have, including ones with no statements yet |
+| statements imported | Statements stored (each one balanced when imported) |
+| spending-log entries | Rows read from the spending log across all synced months |
+| to review | Open reconciliation differences plus spending-log rows to review; turns green at zero |
+
+## Needs attention
+
+Each item links to the page where you resolve it:
+
+- **Reconciliation differences** per month, still to review on [Reconcile](reconcile.md).
+- **Spending-log rows to review**: rows the sync couldn't read or that look suspicious (see
+  [Issues](spending-log.md#issues)), and rows you marked as needing a fix in the sheet.
+- **Missing statements**: a gap between two consecutive statements of an account ("no statement covers ... ; one may be
+  missing"), or a closing balance that doesn't carry into the next statement's opening balance.
+- **Accounts without statements.**
+- **Spending-log sync**: never synced, the last sync failed (with the reason), or not synced for 7 days.
+- **Ideas for spending less**, with their estimated yearly value, from [Insights](insights.md).
+
+When nothing is waiting, the list is replaced by *Nothing needs your attention*.
+
+## Automatic spreadsheet sync
+
+With a Google Drive spending log, opening the Overview first re-syncs it if the last sync is more than **6 hours** old
+and shows *Spending log synced just now*. A failure (no network, an API not enabled) is recorded as a failed sync and
+shown under *Needs attention*; it isn't retried on every page load. CSV folders are never synced automatically.
+
+## Balances
+
+Each account's closing balance on its most recent statement, with the date. Card balances are the amount owed.
+
+## Getting started
+
+On a fresh install the Overview shows a short checklist instead: import statements, set up the spending log, sync it.
+Each step ticks itself off.
+
+## Light and dark
+
+The three buttons at the top right choose the theme: match your system, light, or dark. The choice is remembered.
+
+![Overview in light mode](../assets/screenshots/overview.png){ width="49%" }
+![Overview in dark mode](../assets/screenshots/overview-dark.png){ width="49%" }

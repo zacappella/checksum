@@ -37,7 +37,7 @@ FEE_RE = re.compile(r"\b(?:annual (?:membership )?fee|late (?:payment )?fee|late
 
 
 def merchant_key(description: str) -> str:
-    """A short, stable merchant name: 'ACH Withdrawal COMCAST-XFINITY CABLE 800...' -> 'COMCAST-XFINITY CABLE'."""
+    """A short, stable merchant name: 'ACH Withdrawal CITY POWER & LIGHT 800...' -> 'CITY POWER'."""
     d = _PROCESSOR.sub("", _PREFIX.sub("", description.strip()))
     words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9'&.\-]*", d)  # "1ST" stays, store codes like "F12463" go
              if len(w) > 1 and sum(c.isalpha() for c in w) >= sum(c.isdigit() for c in w)]
@@ -154,7 +154,7 @@ class Recurring:
 
     @property
     def increased(self) -> bool:
-        # A real price rise is small (Xfinity: +1.4%); a jump like $200 -> $450 is a different purchase, not a price.
+        # A real price rise is small (a cable bill: +1.4%); a jump like $200 -> $450 is a different purchase, not a price.
         return (self.previous_cents is not None and self.last_cents - self.previous_cents >= 50
                 and self.previous_cents * 1.01 <= self.last_cents <= self.previous_cents * 1.5
                 and abs(self.previous_cents - self.typical_cents) <= 0.15 * self.typical_cents)
@@ -329,9 +329,14 @@ def find_recurring(txns: list[Txn], names: list[tuple[str, int | None, str]] | N
             for t in seq:
                 for vendor, cat, monthly in t.sheet_links:
                     sheet[" · ".join(x for x in (vendor, cat, "Monthly" if monthly else "") if x)] += 1
+            # "Previous" = the last amount different from the latest one, so a price rise stays visible after
+            # it has been charged twice (Streamly $15.49, $15.49, $16.99, $16.99 -> "went up from $15.49").
+            last_amt = -seq[-1].amount_cents
+            previous = next((-t.amount_cents for t in reversed(seq[:-1]) if -t.amount_cents != last_amt),
+                            -seq[-2].amount_cents if len(seq) > 1 else None)
             found.append(Recurring(merchant, Counter(t.category for t in group).most_common(1)[0][0], list(per_month),
-                                   int(statistics.median(-t.amount_cents for t in seq)), -seq[-1].amount_cents,
-                                   -seq[-2].amount_cents if len(seq) > 1 else None, seq[-1].account, seq,
+                                   int(statistics.median(-t.amount_cents for t in seq)), last_amt, previous,
+                                   seq[-1].account, seq,
                                    sheet=[k for k, _ in sheet.most_common()]))
         # A loan servicer's charges all belong to steady streams; a store you visit often has lots of other
         # charges besides, and any steady-looking amounts there are coincidence.

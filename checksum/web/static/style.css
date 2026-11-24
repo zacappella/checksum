@@ -235,7 +235,7 @@ pre.raw { overflow: auto; max-height: 28rem; white-space: pre; }
 section[id], [id^="f-"], [id^="i-"] { scroll-margin-top: 5rem; }
 
 /* ---------- medium screens: brand, badge and theme switch on top; navigation on its own row ---------- */
-@media (max-width: 1060px) {
+@media (max-width: 1380px) {
   .top { row-gap: .5rem; }
   .top nav { order: 3; width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .top nav::-webkit-scrollbar { display: none; }

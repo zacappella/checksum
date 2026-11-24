@@ -14,7 +14,7 @@ from .validate import validate
 @dataclass
 class Outcome:
     file: str
-    statement: str  # "ExampleFCU: CHECKING (ID 0004) 2026-07-01..2026-07-31", or "" when the file couldn't be parsed
+    statement: str  # "Maple CU: CHECKING (ID 0001) 2026-07-01..2026-07-31", or "" when the file couldn't be parsed
     status: str  # imported | would import | already imported | rejected | no account | unreadable
     detail: str = ""
     account: str = ""

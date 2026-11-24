@@ -1,0 +1,97 @@
+# Documentation site for Checksum, built with Zensical (https://zensical.org).
+#   pip install -e ".[docs]"
+#   zensical serve      # live preview at http://localhost:8000
+#   zensical build      # static site in site/
+
+[project]
+site_name = "Checksum"
+site_description = "A local-only app that checks a household spending log against real bank statements."
+site_url = "https://example.invalid/checksum/"
+docs_dir = "docs"
+site_dir = "site"
+copyright = "Checksum documentation. Screenshots use fictional demo data."
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = "getting-started.md" },
+  { "Using Checksum" = [
+    { "Overview" = "guide/overview.md" },
+    { "Importing statements" = "guide/importing.md" },
+    { "Spending log" = "guide/spending-log.md" },
+    { "Reconcile" = "guide/reconcile.md" },
+    { "Cash flow" = "guide/cash-flow.md" },
+    { "Trends and recurring charges" = "guide/trends.md" },
+    { "Insights" = "guide/insights.md" },
+    { "Transactions and accounts" = "guide/transactions-accounts.md" },
+  ] },
+  { "Reference" = [
+    { "Configuration (config.toml)" = "reference/configuration.md" },
+    { "Command line" = "reference/cli.md" },
+    { "Institution configs" = "reference/institutions.md" },
+    { "Data, privacy and security" = "reference/privacy-security.md" },
+  ] },
+  { "Development" = [
+    { "Architecture" = "development/architecture.md" },
+    { "How the numbers are made" = "development/algorithms.md" },
+    { "Working on Checksum" = "development/contributing.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+favicon = "assets/favicon.svg"
+logo = "assets/favicon.svg"
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "deep-purple"
+accent = "cyan"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "deep-purple"
+accent = "cyan"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.mark = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true

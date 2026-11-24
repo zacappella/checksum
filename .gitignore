@@ -31,3 +31,6 @@ token.json
 
 # Private institution configs (may reveal which institutions you use)
 checksum/institutions/local_*.py
+
+# Documentation build output
+site/

@@ -227,7 +227,7 @@ def reset_database(path: Path) -> list[Path]:
 
 
 def default_account_name(stmt: ParsedStatement) -> str:
-    """"ExampleFCU" + "CHECKING" / "0004" -> "ExampleFCU Checking 0004"; a card statement -> its institution."""
+    """"Maple CU" + "CHECKING" / "0001" -> "Maple CU Checking 0001"; a card statement -> its institution."""
     if not stmt.account_label:
         return stmt.institution
     return " ".join(x for x in (stmt.institution, stmt.account_label.title(), stmt.account_key) if x)

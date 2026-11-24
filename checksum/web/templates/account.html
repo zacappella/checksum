@@ -21,7 +21,7 @@
     {% if statements %}<input type="hidden" name="kind" value="{{ account.kind }}"><p class="muted">The type can't change once statements are imported.</p>{% endif %}
     <label for="owner">Owner</label>
     <select id="owner" name="owner">{% for o in owners %}<option value="{{ o }}"{{ " selected" if o == account.owner }}>{{ o }}</option>{% endfor %}</select>
-    <label for="last4">Last 4 digits (optional; for a credit-union share, its ID, e.g. 0004)</label>
+    <label for="last4">Last 4 digits (optional; for a credit-union share, its ID, e.g. 0001)</label>
     <input id="last4" name="last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ account.last4 or "" }}">
     <button type="submit">Save</button>
   </form>

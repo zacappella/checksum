@@ -1,0 +1,85 @@
+# Configuration (`config.toml`)
+
+Settings live in `config.toml` in your data folder (next to the database), never in the code folder. It holds
+settings and **paths** to secrets, never the secrets themselves. Create a commented starter file with:
+
+```bash
+.venv/bin/python -m checksum sheet init
+```
+
+## `[sheet]`
+
+Where the spending log comes from and how to read it.
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `source` | `"csv"` or `"google"` | CSV folder, or Google (Drive folder or one spreadsheet) |
+| `csv_dir` | path | Folder of per-month CSV files (`source = "csv"`). Also the default statements folder for imports |
+| `folder` | Drive folder URL or ID | A Drive folder of spreadsheets, with year sub-folders (`source = "google"`) |
+| `spreadsheet_id` | spreadsheet URL or ID | One spreadsheet with a tab per month (`source = "google"`; use this *or* `folder`) |
+| `credentials_file` | path | The service-account key (`source = "google"`). Must be outside any git repository; `chmod 600` |
+| `default_year` | e.g. `2026` | Year for tabs named only by month, when no year folder says otherwise |
+| `spending_sign` | `"positive"` (default) or `"negative"` | How you type spending: `12.50` or `-12.50` |
+| `income_categories` | list of names | Categories that are money in, when spending and income share one amount column |
+
+### `[sheet.columns]` { #sheetcolumns }
+
+Only needed when your headers aren't recognized automatically (see
+[Spending log](../guide/spending-log.md#layout-checksum-understands)). Map a field to your header text:
+
+```toml
+[sheet.columns]
+date = "Day"
+amount = "Cost"
+vendor = "Shop"
+category = "Type"
+notes = "Comment"
+income = "Received"
+```
+
+## `[reconcile]` { #reconcile }
+
+Which bank transactions aren't expected in the spending log, as case-insensitive regular expressions matched against the
+description. Money moving between two **imported** accounts is recognized on its own (two opposite amounts within four
+days); these patterns catch the rest, such as payments to a card you haven't imported.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `transfer_patterns` | `transfer (to\|from) share`, `payment thank you`, `crd epay`, `internet transfer from account`, `autopay` | Transfers and card payments |
+| `ignore_patterns` | `^dividend deposit` | Bank noise nobody logs |
+
+```toml
+[reconcile]
+transfer_patterns = ["\\btransfer (?:to|from) share\\b", "\\bpayment thank you\\b", "\\bpaypal transfer\\b"]
+ignore_patterns = ["^dividend deposit\\b", "^interest paid\\b"]
+```
+
+Setting a list replaces the defaults, so include the defaults you still want. An invalid pattern is reported on the
+Reconcile page and the defaults are used.
+
+## `[statements]`
+
+| Setting | Meaning |
+|---|---|
+| `folder` | Where you save statement PDFs: the default folder on the Import page. Falls back to `csv_dir` |
+
+## Example
+
+```toml
+[sheet]
+source = "google"
+folder = "https://drive.google.com/drive/folders/XXXXXXXXXXXXXXXXXXXXXXXXX"
+credentials_file = "~/.config/checksum/service-account.json"
+default_year = 2026
+spending_sign = "positive"
+income_categories = ["Salary"]
+
+[statements]
+folder = "~/Documents/Statements"
+```
+
+## Environment
+
+| Variable | Meaning |
+|---|---|
+| `CHECKSUM_HOME` | Use this folder for the database, `config.toml` and the web keys instead of the default data folder |

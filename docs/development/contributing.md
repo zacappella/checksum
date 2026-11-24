@@ -1,0 +1,92 @@
+# Working on Checksum
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev,sheets,docs]"
+```
+
+Run the app with automatic reloads while you edit code, templates or styles:
+
+```bash
+.venv/bin/python -m checksum serve --reload
+```
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -t .
+```
+
+- Tests use **synthetic data only**: generated PDFs (`tests/fixtures.py`, via reportlab) and the example institution
+  configs in `tests/example_institutions/`, which the test package registers for itself.
+- Web tests use Flask's test client with a temporary database; Google access is tested against fake sessions, never the
+  network.
+- Never commit real statements, exports, databases, keys or `local_*` configs. `.gitignore` excludes the common ones.
+
+## Demo data { #demo-data }
+
+`scripts/seed_demo.py` builds a data folder for a **fictional** household: Alex and Sam, with accounts at Maple Credit
+Union, Summit Bank and Orbit Financial, six months of statements and a matching spending log. It's designed to show
+every feature: recurring bills with a price increase, a card annual fee, a coffee habit, a grocery spike, transfers and
+card payments, a reversed charge, a split charge, and spending-log typos, a duplicate row, cash purchases and an
+unlogged charge.
+
+```bash
+.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo
+CHECKSUM_HOME=/tmp/checksum-demo .venv/bin/python -m checksum serve
+```
+
+Statements go through the normal balance-checked import and the spending log through the normal CSV sync. The script
+refuses to write into your real data folder.
+
+## Screenshots
+
+```bash
+.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo --force
+.venv/bin/python scripts/docs_screenshots.py --home /tmp/checksum-demo --out docs/assets/screenshots
+```
+
+The script serves the demo folder on a temporary local port and photographs each page with headless Chrome using a
+throwaway profile, **in both themes**: `<name>.png` (light) and `<name>-dark.png` (dark). `--only overview cashflow`
+retakes just those. The list of pages and their heights is at the top of the script. **Only ever take screenshots from
+demo data.**
+
+In the Markdown, always reference both, so readers see the one matching their theme:
+
+```markdown
+![Cash flow](../assets/screenshots/cashflow.png#only-light)
+![Cash flow](../assets/screenshots/cashflow-dark.png#only-dark)
+```
+
+Inside an indented block (a list or definition), indent both lines.
+
+## Documentation
+
+The documentation is Markdown in `docs/`, built with [Zensical](https://zensical.org) (`zensical.toml`):
+
+```bash
+.venv/bin/zensical serve   # live preview at http://localhost:8000
+.venv/bin/zensical build   # static site in site/ (git-ignored)
+```
+
+**Keep it current.** A change to what the app does isn't finished until the documentation says so:
+
+- a new or changed page, field, rule or threshold → the matching page under *Using Checksum* and, for rules,
+  [How the numbers are made](algorithms.md);
+- a new command or option → [Command line](../reference/cli.md); a new setting →
+  [Configuration](../reference/configuration.md);
+- a schema change → the table list in [Architecture](architecture.md);
+- a visible UI change → retake the affected screenshots from demo data, and extend `seed_demo.py` if the feature needs
+  data to show up;
+- documentation never contains real names, institutions, amounts or account numbers.
+
+## Conventions
+
+- Money is integer cents, negative for money out. Dates are ISO strings in the database.
+- Unverified statements never enter the database; parse problems are surfaced, never silently dropped.
+- Review decisions are stored by content fingerprints, so they survive re-syncs.
+- No JavaScript and nothing loaded from outside the app (see [Data, privacy and security](../reference/privacy-security.md)).
+- Database changes are new migrations appended to `MIGRATIONS` in `store.py`; existing ones never change.
+- `ROADMAP.md` holds the plan, settled decisions and open questions; update it at the end of a working session.
