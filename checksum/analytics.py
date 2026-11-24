@@ -29,16 +29,66 @@ COVERAGE_FOR_BASELINE = 0.7  # a month only counts toward "typical" if this shar
 
 _PREFIX = re.compile(r"^(?:(?:ach|pos|debit card|debit|card|purchase|recurring|mobile banking|online|payment:?\s*ach:?|"
                      r"withdrawal:?|deposit:?)\s+)+", re.I)
-_PROCESSOR = re.compile(r"^(?:tst|sq|py|spo|vc|dd|sp|paypal|in|ck|bt)\s*\*\s*", re.I)
+_PROCESSOR = re.compile(r"^(?:tst|sq|py|spo|vc|dd|sp|paypal|in|ck|bt|med)\s*\*\s*", re.I)
 FEE_RE = re.compile(r"\b(?:annual (?:membership )?fee|late (?:payment )?fee|late charge|overdraft|nsf|"
                     r"foreign transaction fee|wire transfer fee|service (?:fee|charge)|maintenance fee|"
                     r"interest charge|finance charge|fee withdrawal|atm fee)\b", re.I)
 
 
+# Where a merchant's name ends: card networks append store numbers, towns, streets, states and order ids to it.
+_STATES = frozenset("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY "
+                    "NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR US USA".split())
+_NAME_ENDS = frozenset("INC LLC CORP STORE STORES WHSE BY OF AT MACHINE BANKING".split())
+_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'&.\-]*")
+_GLUED = re.compile(r"([A-Z]{3,})\d{2,}$")
+_DOMAIN = re.compile(r"\w\.[A-Z]{2,}$")
+
+
+def _code(w: str) -> bool:
+    """A store code or number ('F12463', '0365'), as opposed to a name with a digit in it ('1ST', '7-ELEVEN')."""
+    return sum(c.isdigit() for c in w) > sum(c.isalpha() for c in w)
+
+
 def merchant_key(description: str) -> str:
-    """A short, stable merchant name: 'ACH Withdrawal CITY POWER & LIGHT 800...' -> 'CITY POWER'."""
+    """A short, stable merchant name, the same for every charge from one store, whatever follows the name:
+    'ACH Withdrawal CITY POWER & LIGHT 800...' -> 'CITY POWER', 'Debit QUICKFUEL 572 ... RIVERTON ST' -> 'QUICKFUEL'.
+
+    Leading words (ACH, POS, Debit Card Purchase...), payment-processor prefixes (SQ *, TST*) and leading store codes
+    go. The name is then the next word plus at most one more, and it ends early at the first word that is clearly not
+    part of a name: one with a digit (store or street number, phone, date, order id), one after a '#' or '*', a single
+    letter, a state code, a web address ('AMZN.COM/BILL') or INC, STORE(S), WHSE, BY, OF, AT. A web address as the
+    first word is the whole name ('WALMART.COM'). A word run into a number ('DELICATESSE1200', a name field cut off
+    and followed by the street number) keeps its letters and ends the name, and a repeated name ('GEICO GEICO PYMT')
+    is said once. Apostrophes and trailing dashes go, so
+    "MCDONALD'S" and "McDonalds" are one merchant."""
     d = _PROCESSOR.sub("", _PREFIX.sub("", description.strip()))
-    words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9'&.\-]*", d)  # "1ST" stays, store codes like "F12463" go
+    words: list[str] = []
+    end = 0  # where the last kept word ends
+    for m in _WORD.finditer(d):
+        w = m.group().rstrip("-.&").replace("'", "").upper()
+        glued = _GLUED.match(w)
+        if not words:
+            if glued:
+                return glued[1]
+            if len(w) > 1 and not _code(w):
+                words.append(w)
+                end = m.end()
+                if _DOMAIN.search(w):
+                    break
+            continue
+        if glued and not any(c in "#*" for c in d[end:m.start()]):
+            words.append(glued[1])
+        elif not (len(w) < 2 or any(c.isdigit() for c in w) or w in _STATES or w in _NAME_ENDS or "." in w
+                  or w == words[0] or any(c in "#*" for c in d[end:m.start()])):
+            words.append(w)
+        break
+    return " ".join(words) or description.strip()[:24].upper()
+
+
+def merchant_key_v1(description: str) -> str:
+    """The merchant key before schema v9 (the first two words), kept only to move stored decisions to the new key."""
+    d = _PROCESSOR.sub("", _PREFIX.sub("", description.strip()))
+    words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9'&.\-]*", d)
              if len(w) > 1 and sum(c.isalpha() for c in w) >= sum(c.isdigit() for c in w)]
     return " ".join(words[:2]).upper() or description.strip()[:24].upper()
 

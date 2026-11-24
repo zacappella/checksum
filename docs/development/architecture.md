@@ -49,7 +49,9 @@ flowchart TB
 ## Database
 
 SQLite with a small migration runner (`PRAGMA user_version`); each migration is a SQL string appended to `MIGRATIONS`
-in `store.py`. Current schema version: **6**.
+in `store.py`, or, for a data migration, a function that gets the connection (v9 moves merchant decisions to the new
+[merchant key](algorithms.md#spending-model)); each runs in one transaction with its version bump. Current schema
+version: **9**.
 
 | Table | Holds |
 |---|---|
@@ -64,6 +66,7 @@ in `store.py`. Current schema version: **6**.
 | `txn_categories` | Categories you assigned to single transactions (account + row hash) |
 | `category_merges` | Your label decisions: merged into another category, or kept separate (keyed by normalized label) |
 | `recurring_names` | Names you gave recurring charges (merchant + usual amount) |
+| `merchant_merges` | Conflicts left when merchant keys were merged (v9): the category or name kept and the one dropped |
 | `insight_reviews` | Dismissed or snoozed insights |
 
 Conventions: money is integer cents; sign is negative for money out; dates are ISO strings; decisions are keyed by

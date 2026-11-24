@@ -68,5 +68,18 @@ buttons:
 
 Type **Not spending** to leave a charge out altogether (money moved to savings or to an account you own).
 
+A merchant is the name at the start of the description, without the store number, town, street or order id card
+networks add after it, so every charge from one store (or one chain) is one merchant: `FUELCO 147 PINEVALE MD` and
+`FUELCO 821 1200 MAPLE ROAD` are both **Fuelco**. See [the merchant key](../development/algorithms.md#spending-model)
+for the exact rule.
+
 A category set on a charge is stored by the transaction's account and content, so it survives re-importing the
 statement.
+
+## Merchants merged
+
+This version groups charges into merchants more broadly than before. If two of the old merchant names that are now
+one merchant had different categories, the one covering more charges was kept, and both are listed here with the
+names they came from and how many charges each covered. **OK** keeps the category shown; **Use ...** switches the
+merchant to the other one. The same list shows recurring charges that had two names (the later one was kept; rename
+it on [Trends](trends.md)). The section only appears while there's something to review.

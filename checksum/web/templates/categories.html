@@ -32,6 +32,25 @@
 </div>
 {% endif %}
 
+{% if merchant_merges %}
+<h2 id="merged">Merchants merged</h2>
+<p class="muted">Charges from one store now count as one merchant, whatever the card network prints after the name.
+   Where names that were merged had different categories (or recurring charges had different names), the one covering
+   more charges was kept. <strong>OK</strong> keeps it; <strong>Use</strong> switches the merchant to the other.</p>
+<div class="assign">
+{% for m in merchant_merges %}
+  <form class="assign-row merge-row" method="post" action="{{ url_for('merchant_merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="id" value="{{ m.id }}">
+    <span class="who">{{ title(m.merchant) }} <span class="muted small">&middot; {{ "category" if m.kind == "category" else "recurring name" }}
+      <strong>{{ m.kept }}</strong> kept over {{ m.dropped }} &middot; {{ m.detail }}</span></span>
+    <span class="buttons"><button type="submit" name="action" value="keep">OK</button>
+    {% if m.kind == "category" %}<button type="submit" name="action" value="switch" class="secondary">Use {{ m.dropped }}</button>{% endif %}</span>
+  </form>
+{% endfor %}
+</div>
+{% endif %}
+
 <h2 id="uncategorized">Uncategorized spending</h2>
 {% if unc %}
 <p class="muted">The largest charges nothing could categorize. <strong>This one</strong> sets the category for that charge

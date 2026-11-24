@@ -390,6 +390,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         ruled = sorted((t for t in counted if t.category_source == "rule"), key=lambda t: t.amount_cents)
         yours = sorted((t for t in a.txns if t.category_source == "txn"), key=lambda t: t.posted, reverse=True)
         return render_template("categories.html", rows=rows, idle=idle, suggestions=suggestions, merges=store().category_merges(),
+                               merchant_merges=store().merchant_merges(), title=analytics.title,
                                unc=unc[:25], unc_total=-sum(t.amount_cents for t in unc), unc_count=len(unc),
                                repeat_merchants=by_merchant, ruled=ruled, ruled_total=-sum(t.amount_cents for t in ruled),
                                yours=yours, categories=category_choices(a), months=len(recent))
@@ -428,6 +429,21 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         except StoreError as e:
             return error_page(str(e), 400)
         return redirect(safe_back(request.form.get("next"), url_for("cashflow")))
+
+    @app.post("/merchants/merge")
+    def merchant_merge():
+        f = request.form
+        try:
+            merge_id = int(f.get("id", ""))
+        except ValueError:
+            abort(400, "Unknown merge.")
+        if f.get("action") not in ("keep", "switch"):
+            abort(400, "Unknown action.")
+        try:
+            store().resolve_merchant_merge(merge_id, f.get("action") == "switch")
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("categories_page") + "#merged")
 
     @app.post("/recurring/name")
     def recurring_name():

@@ -51,8 +51,25 @@ account and row hash).
   most common category among the merchant's sheet-matched transactions) > description rules > Uncategorized. Positive
   amounts on a bank account take a rule's category only when it's *Not spending*; otherwise, with no category, they're
   *Income*. See [Categories](#categories) for normalization and rules.
-- **Merchant key**: the description with leading `ACH`/`POS`/`Debit` and similar words and payment-processor prefixes
-  (`SQ *`, `TST*`, ...) removed, then the first two words (store codes with more digits than letters dropped).
+- **Merchant key**: one name for every charge from one store, whatever the card network prints after the name.
+  Leading `ACH`/`POS`/`Debit Card Purchase` and similar words, payment-processor prefixes (`SQ *`, `TST*`, `MED*`,
+  ...) and leading store codes (more digits than letters) are removed. The key is then the next word plus at most one
+  more, and it ends early at the first word that is clearly not part of a name:
+    - a word with a digit: store, street or phone number, date, order id (`FUELCO 147 PINEVALE` is `FUELCO`);
+    - a word after a `#` or `*` (`BOOKNOOK*N12N34AB5` is `BOOKNOOK`);
+    - a single letter, a US state code or `USA`, a web address (`DELIVERIT.COM`), or `INC`, `LLC`, `CORP`, `STORE(S)`,
+      `WHSE`, `BY`, `OF`, `AT`;
+    - the first word again (`INSURECO INSURECO PYMT` is `INSURECO`).
+
+  A web address as the first word is the whole name (`SHOPMART.COM PINEVALE` is `SHOPMART.COM`). A word run into a
+  number keeps its letters and ends the name (`ROSAS DELICATESSE1200` is `ROSAS DELICATESSE`). Apostrophes and
+  trailing dashes go, so `PIE PAL'S` and `Pie Pals` are one merchant. Two different words after the brand still make
+  two merchants (`BROKERCO BUY` and `BROKERCO SELL`), so a town printed right after the name (`GROCER OAKDALE #47`)
+  isn't recognized; categorize those with **Merchant** once per spelling.
+  Until schema v9 the key was simply the first two words; the v9 migration moved your merchant categories and
+  recurring-charge names to the new keys (an old key goes to the new key its charges now have). Where merged names
+  had different categories, the one covering more charges was kept and the other is listed under **Merchants
+  merged** on the Categories page; two names for one recurring charge keep the later one.
 - **Saved**: per month, the sum of every transaction on a savings account except those set aside as interest or
   dividends (the `ignore_patterns`), plus, on other accounts, minus the amount of each transaction whose category is
   a savings label (*Savings*, *Savings transfer*, *Transfer to/from savings*, *Investment(s)*, *Saved*) and that

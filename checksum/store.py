@@ -173,6 +173,74 @@ CREATE TABLE txn_categories (
 ALTER TABLE accounts ADD COLUMN savings INTEGER CHECK (savings IN (0, 1));
 """]
 
+
+def _v9_merchant_keys(conn: sqlite3.Connection) -> None:
+    """The merchant key stopped at the store number, town or street (so 'QUICKFUEL RIVERTON' and 'QUICKFUEL HARBOR' are
+    now both 'QUICKFUEL'): your merchant categories and recurring-charge names move to the new keys. An old key goes to
+    the new key(s) its charges now have (or, with no charges, to the new key of the old key itself). Where old keys
+    that merge had different categories, the one covering more charges wins and the other is kept in merchant_merges
+    for the Categories page to show."""
+    from collections import Counter, defaultdict
+
+    from .analytics import merchant_key, merchant_key_v1
+
+    conn.execute("""CREATE TABLE merchant_merges (
+  id INTEGER PRIMARY KEY,
+  merchant TEXT NOT NULL,      -- the new key
+  kind TEXT NOT NULL CHECK (kind IN ('category', 'name')),
+  kept TEXT NOT NULL,          -- the category or name that now applies
+  dropped TEXT NOT NULL,       -- the one that lost
+  detail TEXT NOT NULL,        -- which old names they came from, and how many charges each covered
+  merged_at TEXT NOT NULL
+)""")
+    moves: dict[str, Counter] = defaultdict(Counter)  # old key -> new keys, by number of charges
+    amounts: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for (desc, cents) in conn.execute("SELECT description, amount_cents FROM bank_txns"):
+        old, new = merchant_key_v1(desc), merchant_key(desc)
+        moves[old][new] += 1
+        amounts[(old, new)].append(abs(cents))
+
+    def targets(old: str) -> Counter:
+        return moves.get(old) or Counter({merchant_key(old): 0})
+
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    cats: dict[str, dict[str, list]] = defaultdict(dict)  # new key -> category (folded) -> [charges, set_at, label, olds]
+    for old, category, set_at in conn.execute("SELECT merchant, category, set_at FROM merchant_categories").fetchall():
+        for new, n in targets(old).items():
+            c = cats[new].setdefault(category.strip().casefold(), [0, "", category, []])
+            c[0] += n
+            c[1] = max(c[1], set_at)
+            c[3].append(f"{old} ({n} charge{'s' if n != 1 else ''})")
+    conn.execute("DELETE FROM merchant_categories")
+    for new, options in cats.items():
+        ranked = sorted(options.values(), key=lambda c: (c[0], c[1]), reverse=True)  # more charges, then more recent
+        win = ranked[0]
+        conn.execute("INSERT INTO merchant_categories (merchant, category, set_at) VALUES (?,?,?)", (new, win[2], win[1]))
+        for lost in ranked[1:]:
+            conn.execute("INSERT INTO merchant_merges (merchant, kind, kept, dropped, detail, merged_at) VALUES "
+                         "(?, 'category', ?, ?, ?, ?)", (new, win[2], lost[2],
+                                                         f"{win[2]}: {', '.join(win[3])}; {lost[2]}: {', '.join(lost[3])}", now))
+
+    names: dict[tuple[str, int | None], list] = {}
+    for old, anchor, name, set_at in conn.execute(
+            "SELECT merchant, anchor_cents, name, set_at FROM recurring_names ORDER BY set_at").fetchall():
+        # A name belongs to one stream of charges: the new key with the most charges near its amount.
+        def near(new: str) -> int:
+            return sum(anchor is None or abs(c - anchor) <= 0.15 * anchor for c in amounts.get((old, new), []))
+        new = max(targets(old), key=lambda k: (near(k), targets(old)[k]))
+        prev = names.get((new, anchor))
+        if prev and prev[0] != name:  # later decision wins, the earlier one is shown
+            conn.execute("INSERT INTO merchant_merges (merchant, kind, kept, dropped, detail, merged_at) VALUES "
+                         "(?, 'name', ?, ?, ?, ?)", (new, name, prev[0], f"{name}: {old}; {prev[0]}: {prev[2]}", now))
+        names[(new, anchor)] = [name, set_at, old]
+    conn.execute("DELETE FROM recurring_names")
+    for (new, anchor), (name, set_at, _) in names.items():
+        conn.execute("INSERT INTO recurring_names (merchant, anchor_cents, name, set_at) VALUES (?,?,?,?)",
+                     (new, anchor, name, set_at))
+
+
+MIGRATIONS.append(_v9_merchant_keys)  # v9: a data migration, so it's code rather than SQL
+
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
 
 
@@ -311,7 +379,18 @@ class Store:
         if v > len(MIGRATIONS):
             raise StoreError(f"database schema v{v} is newer than this version of Checksum understands")
         for i in range(v, len(MIGRATIONS)):
-            self.conn.executescript(f"BEGIN;\n{MIGRATIONS[i]}\nPRAGMA user_version = {i + 1};\nCOMMIT;")
+            step = MIGRATIONS[i]
+            if isinstance(step, str):
+                self.conn.executescript(f"BEGIN;\n{step}\nPRAGMA user_version = {i + 1};\nCOMMIT;")
+                continue
+            self.conn.execute("BEGIN")
+            try:
+                step(self.conn)
+                self.conn.execute(f"PRAGMA user_version = {i + 1}")
+                self.conn.commit()
+            except BaseException:
+                self.conn.rollback()
+                raise
         self._backfill_fingerprints()
 
     def _backfill_fingerprints(self) -> None:
@@ -656,6 +735,7 @@ class Store:
         if not merchant or len(merchant) > 80:
             raise StoreError("Unknown merchant.")
         with self.conn:
+            self.conn.execute("DELETE FROM merchant_merges WHERE merchant=? AND kind='category'", (merchant,))  # decided
             if not category:
                 self.conn.execute("DELETE FROM merchant_categories WHERE merchant=?", (merchant,))
             elif len(category) > 40:
@@ -664,6 +744,22 @@ class Store:
                 self.conn.execute("""INSERT INTO merchant_categories (merchant, category, set_at) VALUES (?,?,?)
                                      ON CONFLICT (merchant) DO UPDATE SET category=excluded.category, set_at=excluded.set_at""",
                                   (merchant, category, _now()))
+
+    def merchant_merges(self) -> list[sqlite3.Row]:
+        """Conflicts left when merchant names were merged (schema v9): which category or name won, and which lost."""
+        return list(self.conn.execute("SELECT * FROM merchant_merges ORDER BY merchant, kind, id"))
+
+    def resolve_merchant_merge(self, merge_id: int, use_dropped: bool) -> None:
+        """Accept a merge's winner, or (categories only) switch the merchant to the category that lost."""
+        r = self.conn.execute("SELECT * FROM merchant_merges WHERE id=?", (merge_id,)).fetchone()
+        if r is None:
+            raise StoreError("That merge was already reviewed.")
+        if use_dropped:
+            if r["kind"] != "category":
+                raise StoreError("Rename the recurring charge on the Trends page instead.")
+            self.set_merchant_category(r["merchant"], r["dropped"])  # also clears this merchant's notes
+        with self.conn:
+            self.conn.execute("DELETE FROM merchant_merges WHERE id=?", (merge_id,))
 
     def insight_decisions(self, today: date | None = None) -> dict[str, sqlite3.Row]:
         """Decisions still in force (a snooze ends on its date)."""

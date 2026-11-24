@@ -31,11 +31,11 @@ def months_statements(*accts, months=((2026, 7), (2026, 8), (2026, 9), (2026, 10
 class TestMerchantKey(unittest.TestCase):
     def test_names(self):
         for desc, key in [("ACH Withdrawal FIBERNET-INTERNET SVCS 800-555", "FIBERNET-INTERNET SVCS"),
-                          ("FRESHMART #22 RIVERTON", "FRESHMART RIVERTON"),
+                          ("FRESHMART #22 RIVERTON", "FRESHMART"),
                           ("POS BURGER BARN F54321 OF NY 000012345600", "BURGER BARN"),
                           ("TST*NOODLE BAR 1200 River Rd", "NOODLE BAR"),
                           ("1ST CLASS MOVING AND S140 WALNUT", "1ST CLASS"),
-                          ("Debit COSTCO *ANNUAL RENEWAL 600100200303", "COSTCO ANNUAL")]:
+                          ("Debit BULKBARN *ANNUAL RENEWAL 600100200303", "BULKBARN")]:
             self.assertEqual(merchant_key(desc), key, desc)
 
 
