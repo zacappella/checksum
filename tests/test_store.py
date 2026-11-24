@@ -181,6 +181,12 @@ class TestContinuity(Base):
         w = self.store.import_statement(self.acct.id, mar).warnings
         self.assertTrue(any("may be missing" in x for x in w), w)
 
+    def test_gap_with_unchanged_balance_is_not_a_missing_statement(self):
+        self.store.import_statement(self.acct.id, JAN)
+        quiet = stmt(date(2026, 3, 1), date(2026, 3, 31), JAN.closing_cents, [(date(2026, 3, 5), -100, "X")], sha="gg")
+        self.assertEqual(self.store.import_statement(self.acct.id, quiet).warnings, [])  # February: no activity
+        self.assertEqual(self.store.continuity_problems(), [])
+
     def test_importing_out_of_order_checks_the_next_statement(self):
         self.store.import_statement(self.acct.id, FEB)
         self.assertEqual(self.store.import_statement(self.acct.id, JAN).warnings, [])

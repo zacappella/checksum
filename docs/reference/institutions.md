@@ -40,9 +40,12 @@ CONFIG = StatementConfig(
 | `detect` | Regex searched in the whole text; decides whether this config applies |
 | `period` | Regex with named groups `start` and `end`, or `end` and `days` (closing date plus cycle length). The start may omit the year ("Jun 1 — Jun 30, 2026") |
 | `opening`, `closing` | Regexes with a named group `amt` |
-| `sections` | `Section(header_regex, sign, active=True)`: lines after a matching header are money in (`+1`), out (`-1`), or as printed (`None`); `active=False` ignores lines until the next header (summary tables). With sections, lines before the first header are ignored |
+| `sections` | `Section(header_regex, sign, active=True, in_period_only=False)`: lines after a matching header are money in (`+1`), out (`-1`), or as printed (`None`); `active=False` ignores lines until the next header (summary tables). `in_period_only=True` keeps only rows dated inside the statement period (and ignores the lines under the others): for tables that list the same items every month, such as purchases financed in installments, which count once, in the month they were made. With sections, lines before the first header are ignored |
 | `skip` | Regex for lines to ignore (page headers, totals) |
-| `amount_index` | Which money token on a line is the amount: `-1` (last) or `-2` when a running balance follows |
+| `amount_index` | Which money token on a line is the amount: `-1` (last), `-2` when a running balance follows, `0` when the amount comes first |
+| `description_after_amount` | For `date  amount  description` layouts: the description is the text after the amount |
+| `trim` | Regex removed from every line before anything else, e.g. text from a side column that the PDF mixes into transaction lines ("There were 12 deposits totaling ...") |
+| `dated_at_end` | Regex for undated lines, in any section (even an inactive one), that are transactions dated on the statement's last day, e.g. `Interest charge $12.34`; amounts of $0.00 are skipped |
 | `invert_printed` | For cards: a printed positive amount means money out |
 | `use_second_date` | For two-date lines (transaction and posting dates): use the second |
 | `undated` | Regex for undated lines that are transactions dated like the line above (e.g. a cashback clawback printed under a return) |
@@ -58,9 +61,12 @@ transactions but no config claims it, the whole PDF is rejected, so an account c
 
 ## How a line becomes a transaction
 
-1. Lines matching `skip` are ignored; a line matching a section header switches section.
+1. `trim` is removed from the line; lines matching `skip` are ignored; a line matching a section header switches
+   section; a line matching `dated_at_end` becomes a transaction on the period's last day.
 2. A line starting with a date (`MM/DD`, optionally a second date) and containing a money token is a transaction:
-   the amount is the token at `amount_index`, the description is the text before the first token.
+   the amount is the token at `amount_index`, the description is the text before the first token (after the amount
+   with `description_after_amount`). A money token has exactly two decimals, with or without a `$`, thousands
+   separators or a leading zero (`.32`); negatives are written `-12.34`, `12.34-` or `(12.34)`.
 3. A line with an amount but no date is reported as *contains an amount but was skipped* (a warning); a date-led line
    that can't be parsed is an error that rejects the statement.
 4. Other lines continue the previous transaction's description (multi-line merchants).

@@ -20,6 +20,10 @@ class Section:
     header: re.Pattern
     sign: int | None  # +1 printed amounts are inflows, -1 outflows, None = use printed sign
     active: bool = True  # False: ignore lines (e.g. daily balance tables) until next header
+    # Only rows dated inside the statement period are transactions; other rows (and the lines under them) are
+    # ignored. For tables that repeat old items every month, e.g. purchases financed in installments: a purchase
+    # counts in the month it was made, not again each month an installment is listed.
+    in_period_only: bool = False
 
 
 @dataclass
@@ -41,6 +45,10 @@ class StatementConfig:
     #                                    (e.g. a cashback clawback printed under a return)
     segment: re.Pattern | None = None  # a line starting each account (named groups: name, optional key); each
     #                                    account gets its own opening/closing/transactions, the period is shared
+    description_after_amount: bool = False  # "date  amount  description" layouts
+    trim: re.Pattern | None = None  # removed from every line first (e.g. a side column's text mixed into lines)
+    dated_at_end: re.Pattern | None = None  # undated lines, in any section, that are transactions dated on the
+    #                                    statement's last day (e.g. "Interest charge $12.34"); $0.00 ones are skipped
 
 
 def _parse_full_date(s: str) -> date:
@@ -115,18 +123,47 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
     active = not cfg.sections
     sign: int | None = None
     sec_idx: int | None = None
+    in_period_only = False
+    skipping = False  # under a row ignored because it's dated outside the period
+
+    def cash_of(printed: int) -> int:
+        if sign is None:
+            return -printed if cfg.invert_printed else printed
+        return abs(printed) * sign
 
     for page, line_no, line in lines:
+        if cfg.trim:
+            line = cfg.trim.sub("", line).strip()
+            if not line:
+                continue
         if cfg.skip and cfg.skip.search(line):
             continue
         hit = next(((i, s) for i, s in enumerate(cfg.sections) if s.header.match(line)), None)
         if hit:
             sec_idx, (active, sign) = hit[0], (hit[1].active, hit[1].sign)
+            in_period_only, skipping = hit[1].in_period_only, False
+            continue
+        if cfg.dated_at_end and cfg.dated_at_end.match(line):
+            tokens = list(MONEY_RE.finditer(line))
+            if not tokens or end is None:
+                unparsed.append(Unparsed("money_orphan", page, line_no, line))
+            elif parse_money(tokens[-1].group()) != 0:
+                desc = re.sub(r"\s+", " ", line[: tokens[0].start()]).strip()
+                txns.append(ParsedTransaction(end, cash_of(parse_money(tokens[-1].group())), desc, page, line_no, sec_idx))
             continue
         if not active:
             continue
 
         dm = _DATE_LINE.match(line)
+        if in_period_only:
+            if dm:
+                try:
+                    d = _resolve_date(dm.group("d1"), start, end)
+                except (ValueError, ParseError):
+                    d = None
+                skipping = d is None or start is None or end is None or not (start <= d <= end)
+            if skipping:
+                continue
         if not dm and cfg.undated and txns and cfg.undated.match(line):
             tokens = list(MONEY_RE.finditer(line))
             if tokens:
@@ -148,7 +185,8 @@ def parse_lines(lines: list[tuple[int, int, str]], cfg: StatementConfig, sha: st
                 cash = -printed if cfg.invert_printed else printed
             else:
                 cash = abs(printed) * sign
-            desc = re.sub(r"\s+", " ", rest[: tokens[0].start()]).strip()
+            desc = re.sub(r"\s+", " ", rest[tok.end():] if cfg.description_after_amount
+                          else rest[: tokens[0].start()]).strip()
             dtok = dm.group("d2") if (cfg.use_second_date and dm.group("d2")) else dm.group("d1")
             try:
                 posted = _resolve_date(dtok, start, end)

@@ -23,7 +23,8 @@ Each item links to the page where you resolve it:
 - **Spending-log rows to review**: rows the sync couldn't read or that look suspicious (see
   [Issues](spending-log.md#issues)), and rows you marked as needing a fix in the sheet.
 - **Missing statements**: a gap between two consecutive statements of an account ("no statement covers ... ; one may be
-  missing"), or a closing balance that doesn't carry into the next statement's opening balance.
+  missing"), or a closing balance that doesn't carry into the next statement's opening balance. A gap the balance
+  carries across unchanged isn't flagged: nothing happened, and banks often skip the statement for such a month.
 - **Accounts without statements.**
 - **Spending-log sync**: never synced, the last sync failed (with the reason), or not synced for 7 days.
 - **Ideas for spending less**, with their estimated yearly value, from [Insights](insights.md).

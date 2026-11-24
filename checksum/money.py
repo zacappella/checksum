@@ -3,9 +3,9 @@ import re
 from decimal import Decimal
 
 # A money token: optional ( or -, optional $, digits with optional thousands
-# separators, exactly two decimals, optional ) or trailing -.
+# separators (or none: ".32", as some banks print cents), exactly two decimals, optional ) or trailing -.
 MONEY_RE = re.compile(
-    r"(?<![\w.])\(?-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}\)?-?(?![\w.])"
+    r"(?<![\w.])\(?-?\$?(?:\d{1,3}(?:,\d{3})+|\d+)?\.\d{2}\)?-?(?![\w.])"
 )
 
 
@@ -14,7 +14,7 @@ def parse_money(token: str) -> int:
     t = token.strip()
     negative = (t.startswith("(") and t.endswith(")")) or t.startswith("-") or t.endswith("-")
     digits = re.sub(r"[()$,\-\s]", "", t)
-    if not re.fullmatch(r"\d+\.\d{2}", digits):
+    if not re.fullmatch(r"\d*\.\d{2}", digits):
         raise ValueError(f"not a money token: {token!r}")
     cents = int((Decimal(digits) * 100).to_integral_value())
     return -cents if negative else cents

@@ -441,16 +441,17 @@ class Store:
             (account_id, sid, end.isoformat(), start.isoformat())).fetchall()
         for o in overlap:
             warns.append(f"Overlaps the already-imported statement for {o['period_start']} to {o['period_end']}.")
+        # A gap the balance carries across unchanged had no activity: banks often issue no statement then.
         if prev:
             gap = (start - date.fromisoformat(prev["period_end"])).days
-            if gap > CONTIGUOUS_MAX_DAYS:
+            if gap > CONTIGUOUS_MAX_DAYS and prev["closing_cents"] != stmt.opening_cents:
                 warns.append(f"No statement covers {prev['period_end']} to {start.isoformat()}: a statement may be missing.")
             elif prev["closing_cents"] != stmt.opening_cents:
                 warns.append(f"Opening balance {stmt.opening_cents/100:,.2f} differs from the previous statement's closing "
                              f"balance {prev['closing_cents']/100:,.2f}.")
         if nxt:
             gap = (date.fromisoformat(nxt["period_start"]) - end).days
-            if gap > CONTIGUOUS_MAX_DAYS:
+            if gap > CONTIGUOUS_MAX_DAYS and nxt["opening_cents"] != stmt.closing_cents:
                 warns.append(f"No statement covers {end.isoformat()} to {nxt['period_start']}: a statement may be missing.")
             elif nxt["opening_cents"] != stmt.closing_cents:
                 warns.append(f"Closing balance {stmt.closing_cents/100:,.2f} differs from the next statement's opening "
@@ -675,14 +676,15 @@ class Store:
 
     def continuity_problems(self) -> list[dict]:
         """Between each account's consecutive statements: a gap (a statement may be missing) or a closing balance that
-        doesn't carry over into the next opening balance."""
+        doesn't carry over into the next opening balance. A gap the balance carries across unchanged isn't reported:
+        nothing happened in it, and banks often issue no statement for such a period."""
         out = []
         for acct in self.accounts():
             rows = self.conn.execute("SELECT * FROM statements WHERE account_id=? ORDER BY period_start",
                                      (acct.id,)).fetchall()
             for prev, nxt in zip(rows, rows[1:]):
                 gap = (date.fromisoformat(nxt["period_start"]) - date.fromisoformat(prev["period_end"])).days
-                if gap > CONTIGUOUS_MAX_DAYS:
+                if gap > CONTIGUOUS_MAX_DAYS and prev["closing_cents"] != nxt["opening_cents"]:
                     out.append(dict(account=acct, kind="gap", start=prev["period_end"], end=nxt["period_start"]))
                 elif gap > 0 and prev["closing_cents"] != nxt["opening_cents"]:
                     out.append(dict(account=acct, kind="balance", start=prev["period_end"], end=nxt["period_start"],

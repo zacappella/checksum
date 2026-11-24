@@ -24,7 +24,7 @@ class Base(unittest.TestCase):
 class TestMoney(unittest.TestCase):
     def test_formats(self):
         for tok, cents in [("$1,234.56", 123456), ("(12.34)", -1234), ("-12.34", -1234),
-                           ("12.34-", -1234), ("0.42", 42), ("-$5.00", -500)]:
+                           ("12.34-", -1234), ("0.42", 42), ("-$5.00", -500), (".32", 32), ("$.08", 8)]:
             self.assertEqual(parse_money(tok), cents, tok)
 
     def test_rejects_garbage(self):
@@ -33,6 +33,7 @@ class TestMoney(unittest.TestCase):
 
     def test_token_finder_ignores_dates_and_ids(self):
         self.assertEqual([m.group() for m in MONEY_RE.finditer("01/05 STORE #123 REF 99887 84.17")], ["84.17"])
+        self.assertEqual([m.group() for m in MONEY_RE.finditer("02/17 .32 Gumball 1.32 v2.10.05 x.99")], [".32", "1.32"])
 
 
 class TestChecking(Base):

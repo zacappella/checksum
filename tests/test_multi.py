@@ -94,6 +94,39 @@ class TestParserFeatures(unittest.TestCase):
         self.assertEqual([(t.posted.day, t.amount_cents) for t in s.transactions], [(10, 4660), (10, -93)])
         self.assertTrue(validate(s).ok, validate(s).problems)
 
+    def test_installments_count_in_their_month_and_interest_at_the_end(self):
+        c = cfg(period=re.compile(r"Period (?P<start>\S+) to (?P<end>\S+)"), invert_printed=True,
+                sections=[Section(re.compile(r"Transactions$"), None),
+                          Section(re.compile(r"Installments$"), None, in_period_only=True),
+                          Section(re.compile(r"Interest$"), None, active=False)],
+                dated_at_end=re.compile(r"Interest charge \$"),
+                skip=re.compile(r"^(?:This month|Total)"))
+        text = ["Period 01/01/2026 to 01/31/2026", "Previous $100.00", "New $1,320.45",
+                "Transactions", "01/05/2026 CORNER CAFE $20.00",
+                "Installments", "03/02/2025 GADGET SHOP $299.00", "ORDER #A1", "This month’s installment: $24.91",
+                "01/16/2026 LAPTOP DEPOT $1,190.00", "ORDER #B2", "Total financed $1,489.00",
+                "Interest", "Interest charge $10.45", "Interest charge $0.00", "Total interest $10.45"]
+        s = parse_lines([(1, i, t) for i, t in enumerate(text, 1)], c)
+        self.assertEqual([(t.posted, t.amount_cents, t.description) for t in s.transactions],
+                         [(date(2026, 1, 5), -2000, "CORNER CAFE"), (date(2026, 1, 16), -119000, "LAPTOP DEPOT ORDER #B2"),
+                          (date(2026, 1, 31), -1045, "Interest charge")])
+        self.assertTrue(validate(s).ok, validate(s).problems)
+
+    def test_amount_before_description_and_trimmed_side_column(self):
+        c = cfg(period=re.compile(r"Period (?P<start>\S+) to (?P<end>\S+)"), amount_index=0, kind=AccountKind.BANK,
+                description_after_amount=True,
+                sections=[Section(re.compile(r"Deposits"), +1), Section(re.compile(r"Withdrawals"), -1)],
+                trim=re.compile(r"\s*There were \d+ .*$"))
+        text = ["Period 03/01/2026 to 03/31/2026", "Previous $50.00", "New $1,037.34",
+                "Deposits There were 1 deposit", "03/02 1,000.00 Direct Deposit Payroll Acme",
+                "Withdrawals", "03/05 .32 Debit Card Purchase Gumball There were 2 other", "Machine",
+                "03/09 12.34 Kiosk Coffee 99.99 Refill"]
+        s = parse_lines([(1, i, t) for i, t in enumerate(text, 1)], c)
+        self.assertEqual([(t.posted.day, t.amount_cents, t.description) for t in s.transactions],
+                         [(2, 100000, "Direct Deposit Payroll Acme"), (5, -32, "Debit Card Purchase Gumball Machine"),
+                          (9, -1234, "Kiosk Coffee 99.99 Refill")])
+        self.assertTrue(validate(s).ok, validate(s).problems)
+
 
 class CliBase(unittest.TestCase):
     def setUp(self):

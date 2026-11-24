@@ -8,7 +8,9 @@ For a bank account, `closing = opening + Σ transactions`; for a card, `closing 
 are negative cash flow and increase the balance owed). The difference must be exactly zero. Transactions dated more than
 7 days outside the statement period, and date-led lines that couldn't be parsed, also reject the statement.
 
-**Continuity** between an account's consecutive statements: a gap of more than 4 days suggests a missing statement; a
+**Continuity** between an account's consecutive statements: a gap of more than 4 days suggests a missing statement,
+unless the balance carries across it unchanged (no activity: banks often issue no statement then, e.g. a card with a
+$0 balance); a
 closing balance that differs from the next opening balance is flagged.
 
 ## Reconciliation { #reconciliation }
