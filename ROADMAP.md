@@ -1,6 +1,6 @@
 # Roadmap: Checksum (personal finance verifier)
 
-_Last updated: 2026-11-23. Update this file at the end of every session._
+_Last updated: 2026-11-24. Update this file at the end of every session._
 _Claude Code works directly in this repository; start a session by asking it to continue from ROADMAP.md._
 
 ## Goal
@@ -17,19 +17,20 @@ Checksum is a local web app that (1) ingests financial data, (2) **verifies that
 | Region/accounts | US banks and credit cards only. Two partners; shared and separate accounts. Person attribution is inferred from **account ownership** (each account has an owner: me / partner / joint). |
 | Source of truth | **Bank data is truth.** Sheet is checked against it. Sheets access is read-only; app produces a "fix list", never edits the sheet (revisit write-back later). |
 | Sheet format | One tab per month; one row per transaction: day, amount, category, vendor, etc. **No account column** (so matching is pooled across all accounts). Year/month come from tab name. **Confirmed on the real sheet:** CSV downloads named `<Month> - Budget`; `Cost` column for spending (positive) and `Payment` column for money in; fixed bills dated `Monthly` (no day); `Total Spent:` / `Total Earned:` / `Delta` summary rows. |
-| Categories | Hybrid: app owns a canonical taxonomy + mapping table from the sheet's labels; unmapped/inconsistent labels go to a cleanup queue; sheet-vs-rule category disagreement is a QC finding. |
+| Categories | **Built 2026-11-23/24:** the sheet's own labels are the categories (no fixed taxonomy). Spelling variants merge automatically; duplicates and one-offs are suggested for the user to Merge / Keep; built-in description rules land on the user's names; per-merchant and per-charge overrides. Category order: this charge > its merchant > matched sheet row > learned (same merchant, same direction) > rule > Uncategorized. (Not built: flagging sheet-vs-rule category disagreements as findings.) |
 | History | Last few months. Design so history can be extended later (PDF backfill). |
 | Analysis features wanted | Category trends over time; recurring charges / subscription detection; anomaly alerts (unusual charges, price increases); savings opportunities + what-if scenarios. (Budgets-vs-actual not selected.) |
 | Secrets | OS keychain via `keyring`. Encryption at rest: OS full-disk encryption first; SQLCipher optional. Never commit real statements or secrets; real data lives outside the repo. |
 | Google Sheets auth | Prefer a service account with the sheet shared as Viewer (OAuth refresh tokens in "Testing" mode reportedly expire in ~7 days: verify). |
-| Aggregators | SimpleFIN rejected (~$15/yr, not free). Plaid unlikely (free tier appears sandbox-only; unverified). Teller has a free developer tier (100 live connections, needs mTLS cert/key): **optional, pending decision**. |
+| Aggregators | **No third-party bank connections (decided 2026-11-24).** Statements stay manual PDF downloads, imported by content (file names don't matter). SimpleFIN, Plaid and Teller are all out. |
+| Other importers | **CSV only if ever needed** (a bank whose PDFs can't be read); QFX/OFX and OCR not planned unless a statement requires them (decided 2026-11-24). |
 | Storage | stdlib `sqlite3` with a small versioned-migration runner (no Alembic). DB + config in `~/Library/Application Support/Checksum/` (override `CHECKSUM_HOME`), 0700/0600, outside the repo. Unverified statements can't enter the DB. |
 | Money | Integer cents, never floats. Sign: negative = money out/purchase, positive = money in. |
 | Institution configs | Real ones are `checksum/institutions/local_*.py` (git-ignored: back them up). Synthetic examples live in `tests/example_institutions/` so the app only knows real institutions. A module may define `CONFIGS` (several documents in one PDF); `pages` claims pages, `segment` splits sub-accounts, `undated` handles undated amount lines. A page that lists transactions but no config reads fails the whole PDF. |
 | Review decisions | Decisions on findings are stored against a content fingerprint (not row numbers), so they survive re-syncs and inserted rows. "Needs fixing" items close themselves when the underlying problem disappears. |
 
 ## Architecture
-adapters (pdf / csv-qfx / sheets / optional teller) -> raw immutable imports -> normalized tables -> reconciler -> findings -> analytics -> web UI.
+adapters (pdf / sheets; csv only if ever needed) -> raw immutable imports -> normalized tables -> reconciler -> findings -> analytics -> web UI.
 Core tables: `accounts` (with owner), `imports`, `bank_txns`, `sheet_entries` (kept SEPARATE from bank_txns), `matches` (many-to-many with allocated amount, handles splits), `merchants`, `categories`, `category_map`, `rules`, `findings` (status: open/accepted/dismissed, dismissals persist).
 
 Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assignment`) not greedy; exclude credit-card payments and own-account transfers from the bank side; many-to-one for split purchases; cash/ATM as its own bucket; tunable amount tolerance + date window (pending vs posted, tips, refunds); infer the account from the match.
@@ -38,9 +39,9 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 ### Done
 - [x] PDF statement parser: config-driven line parser, integer-cent money, balance validation (bank and card semantics), year inference across Dec/Jan, multi-line descriptions, multi-page, ignored sections, row-hash dedupe.
 - [x] **Multi-statement PDFs**: one PDF -> one statement per account (`pages`, `segment`, `CONFIGS`); period from closing date + cycle length; year-less period starts; undated transaction lines; fail-closed when a transactions page is read by no config.
-- [x] **Real institutions onboarded** (local configs): a credit union (card + a statement covering several share accounts), a store card (incl. Daily Cash Adjustment lines, installments ignored), airline card. All 49 statements May-Oct 2026 tie out to the cent and chain month to month.
+- [x] **Real institutions onboarded** (local configs): a credit union (card + a statement covering several share accounts), a store card (Daily Cash Adjustment lines; interest dated at period end; Monthly Installments purchases counted in their own month), an airline card, and the partner's bank and card. 11 accounts; all statements Dec 2025 / Jan 2026 to Oct/Nov 2026 tie out to the cent and chain month to month (one card skips statements in months with a $0 balance and no activity).
 - [x] Config suggester (`suggest`), with the balance equation as oracle.
-- [x] SQLite storage: accounts (owner, institution, last4; editable), statements, bank_txns; unverified statements refused in the storage layer; atomic imports; continuity checks; migrations v1-v3; `reset` command (asks first; keeps config).
+- [x] SQLite storage: accounts (owner, institution, last4; editable), statements, bank_txns; unverified statements refused in the storage layer; atomic imports; continuity checks; migrations v1-v9 (v7 category merges + per-charge categories, v8 savings accounts, v9 merchant keys); `reset` command (asks first; keeps config).
 - [x] Imports: single statement (web, CLI `import --account KEY=ACCOUNT`), whole folder (web Import page with preview, CLI `import-folder [--create-accounts --owner] [--dry-run]`); statements matched to accounts by institution + last-4; re-runs only add what's new.
 - [x] Spending-log reader: CSV folder + read-only Google source; Google-style CSV names (`Spreadsheet - Tab`); separate income column (`Payment`); `-` amounts; `Monthly` rows (dated the 1st, `day_known` = false); summary rows skipped. Real Sep/Oct tabs: 0 errors, totals match the sheet's own summary rows.
 - [x] Spending-log **Issues** queue: errors and warnings with context (duplicate pairs side by side, bank transactions of the same amount nearby); decisions Not an issue / Needs fixing / undo, persisted across syncs; fixed items detected.
@@ -59,27 +60,28 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [x] **Live Google sync from a Drive folder** (`folder = ...` in config.toml): year sub-folders, native Google Sheets *and* Excel files kept in Drive (downloaded read-only, read with openpyxl; cells rendered as displayed, accounting zero = "-"); year from the folder name; tab names stay "<spreadsheet> - <tab>" so data and decisions carry over from CSV; read-only scopes (drive.readonly, spreadsheets.readonly). Needs the Sheets **and** Drive APIs enabled and the folder shared with the service account. First real sync 2026-11-23: June-November, 636 entries, 0 errors; Sep/Oct identical to the CSVs.
 - [x] **Auto-sync**: opening the Overview re-syncs a Google spending log older than 6 hours (failures recorded and shown, not retried every load).
 - [x] **Documentation site** (`docs/`, `zensical.toml`, Zensical 0.1.3): getting started, a page per screen, configuration/CLI/institution-config references, privacy and security, architecture, algorithms and thresholds, contributing. Screenshots from a fictional demo household (`scripts/seed_demo.py`) taken with headless Chrome (`scripts/docs_screenshots.py`). Fixed along the way: price rises stayed visible only in the month they happened; the header's theme switch wrapped at 1280 px.
-- Tests: 362.
+- Tests: 382.
 
-### Next up (suggested order)
-- [x] **Current month: no statement warnings; trends from the spending log** (requested and built 2026-11-23: in-progress = ends after the latest statement date; Reconcile "waiting for statements" list instead of findings; Cash flow/Trends/spike use the spending log, labeled "(log)"; provisional and zero-spending months never count toward typical. Continuity warnings needed no change: they only compare consecutive imported statements). The current month never has statements yet, so statement-based warnings for it are noise. A month is "in progress" when no imported statement covers its last day (in practice the current calendar month, e.g. November 2026 now).
-  - Suppress completely for in-progress months: Reconcile "only in the sheet" findings (and their count on the Overview), "partial month" banners/marks on Cash flow, and missing-statement continuity warnings that only reach into the current month. Reconcile shows the month as "in progress: waiting for statements" instead of 91 findings.
-  - Use the spending log as provisional data for in-progress months: category totals from sheet entries (sheet categories), shown on Trends/Cash flow labeled "from your spending log, not yet backed by statements", and usable for spike detection against the statement-backed typical months.
-  - When the month's statements arrive, switch back to statement data automatically (nothing stored, so no migration).
-- [x] **Category normalization and filling in the blanks** (built 2026-11-23). Survey of the real data first: 98% of what was uncategorized fell in one month (statements, no log tab), led by one large one-off; 48 sheet labels with duplicates (Health / Health Care / Health & Beauty; Refund / Return / Copay Refund / Escrow Refund; Savings variants) and one-offs (Mom's Birthday, Splurge, Fantasy Draft). Built:
-  - automatic spelling normalization (case, spacing, punctuation, &/and, plurals), most-used spelling shown;
-  - user-confirmed merges (`category_merges`, keyed by normalized label; Merge / Keep / Undo) with suggestions for contained labels, misspellings and one-off sheet labels; count on the Overview;
-  - built-in description rules that land on the user's own category names (restaurants -> Food, pet stores -> Pet Care) plus `[categories.rules]` in config.toml; card payments recognized as Not spending;
-  - per-transaction categories (`txn_categories`, by account + row hash) for one-offs like a house deposit;
-  - Categories page (labels to review, largest uncategorized charges with This one / Merchant, your categories with merged spellings, rule-filled charges).
-  - On the real data, rules cut uncategorized to one large one-off plus four small charges; 18 labels to review. Decisions are left to the user.
-- [ ] Import the partner's accounts (a card and a bank): decided 2026-11-23 that they're visible to both partners. 2026-11-24: statements downloaded (card C Dec 2025-Nov 2026, partner's bank Dec 2025-Nov 2026 except 07/21-08/20); parsers written (two local configs; engine gained `description_after_amount`, `trim`, leading-dot amounts like ".32"); every file ties out. Waiting on the user to run the folder import and create the two accounts (owner: partner).
-- [x] store card Jan-Apr 2026 rejected (2026-11-24): interest is printed undated under "Interest Charged" (now `dated_at_end`), and a purchase financed with Monthly Installments counts in its own month only (`Section(in_period_only=True)`). All 49 already-stored statements re-parse identically.
-- [x] airline card 05/17-06/16 and 07/17-08/16 2026 "missing": the user confirmed no statements exist (balance $0 on both sides, no activity). 2026-11-24: the continuity check no longer flags a gap the balance carries across unchanged.
-- [x] partner's bank 07/21-08/20 2026: the balance changed across the gap, so a statement had to exist; the user found it (2026-11-24). It parses and ties out, closing the chain exactly.
-- [ ] Lower priority: CSV/QFX importer; OCR for scanned PDFs; optional Teller adapter (bank APIs judged not workable for the real institutions for free: statements stay manual downloads, auto-imported by content so file names don't matter).
+### Built 2026-11-23/24 (after the reconciler and analytics)
+- [x] **Months in progress**: Reconcile lists their rows as *waiting for statements* instead of findings; Cash flow and Trends use the spending log for them, labelled "(log)". The cut-off is the earliest of the latest statement ends of regularly used accounts ($50+/month going out), so one account's later statement (e.g. a partner's mid-month close) doesn't turn other accounts' rows into findings, and a rarely used card doesn't hold it back.
+- [x] **Spending log optional**: everything except Reconcile works from statements alone.
+- [x] **Categories** (see Decisions): Categories page with labels to review, uncategorized charges, merged spellings and rule-filled charges. Real data: uncategorized spending dropped to one large one-off plus a few small charges before the user's own fixes.
+- [x] **Merchant grouping by store**: keys stop at the store number, town, street or order id (383 merchants became 311 on real data); a v9 migration moved merchant categories and recurring names, with conflicts listed under "Merchants merged" on Categories.
+- [x] **Parser engine**: `Section(in_period_only=True)`, `dated_at_end`, `description_after_amount`, `trim`, amounts without a leading zero (".32"). Continuity no longer flags a gap the balance carries across unchanged.
+- [x] **Saved**: money in minus spending (or *overspent*), with the part moved into savings accounts (accounts flagged as savings, default by name) and the change in everyday accounts.
+- [x] **Cash flow, one page for a month or a year**: Month | Year switch, previous/next arrows, month picker; tiles, chart (the chosen month highlighted), spending and money-in categories that open to their charges with *This one* / *Merchant (n)* fixes (each charge shows its merchant, transaction count and category split). Month view adds typical amounts, largest transactions, uncategorized merchants and balances; year view the month table with totals. `/year` redirects.
+- [x] **Learned categories per direction**: deposits learn only from deposits, charges from charges.
+- [x] **Trends**: *Unusual* (highlighted; $50+ in a category that's usually $0), *New* (under $50) and *No history*; category names link to their charges.
+- [x] **Docs**: kept current with every change, screenshots from the fictional demo household; `scripts/docs_check.py` builds the docs without touching the live `zensical serve` preview.
 
-- [x] **Saved bucket and Year page** (built 2026-11-24). Transfers to savings were already left out of spending (transfer pairs); now they're counted as **saved**: net money into savings accounts (interest/dividends aside) plus savings/investment-categorized money to accounts not imported; savings sheet rows in in-progress months. Accounts get a savings setting (schema v8; default by name: savings / money market). Cash flow shows Saved; Year page: totals, month table, spending and money in by category. On the real data: a full year adds up, large one-offs included; a lot is still uncategorized after importing Jan-Apr and the partner's accounts; a large deposit learned the wrong category (for the user to check).
+### Next up
+Nothing scheduled: the app does what it set out to do. Possible later work, only when there's a reason:
+- [ ] CSV importer, if a bank's PDFs ever can't be read.
+- [ ] Flag spending-log rows whose category disagrees with what the description rules say (a gas station logged as Food).
+
+For the user (in the app, not code):
+- [ ] Categories page: review the suggested label merges and one-offs.
+- [ ] Cash flow (Year, Money in → Refund): give large one-off deposits their real category, or *Not spending* if it was a transfer.
 
 ### Reconciler design (agreed and built 2026-11-23)
 - Per spending-log month: match each sheet row to one bank/card transaction across all imported accounts (pooled: the sheet has no account column). Same sign, exact amount; date window: bank date from 2 days before to 6 days after the sheet date; `Monthly` rows match anywhere in the month (+/- 5 days). Optimal, not first-come: within an amount, assign in date order.
@@ -95,8 +97,8 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
 
 ## Open questions
-1. Teller: strictly no third parties, optional later, or from the start? (asked, unanswered)
-2. ~~Which institutions?~~ Answered: a credit union and two cards. Partner: a card and a bank: not imported yet. credit union line-of-credit layout and Visa transaction lines not yet seen (no activity).
+1. ~~Teller~~ Answered 2026-11-24: no third-party bank connections, ever (see Decisions).
+2. ~~Which institutions?~~ Answered: a credit union and two cards. Partner: a bank and a card, imported 2026-11-24. credit union line-of-credit layout and Visa transaction lines not yet seen (no activity).
 3. ~~Sheet assumptions~~ Mostly answered (see Sheet format). Still unknown: how splits, cash and refunds are entered.
    _Original note:_ **Sheet assumptions to confirm** (defaults I chose without knowing): spending is typed as *positive* numbers (`spending_sign`); income rows are in categories listed in `income_categories`; headers are Day/Date, Amount, Vendor, Category, Notes (aliases accepted); tabs are named by month. Still unknown: how splits, cash and refunds are entered, and whether layouts changed across months.
 4. ~~UI feedback~~ Ongoing: the user drives the real UI; Claude checks pages in the browser pane.
@@ -106,6 +108,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - **D1. Allow local JavaScript?** Current: no (see Decisions: Client-side code). Middle ground if revisited: keep the ban on outside libraries/CDNs, but allow JS files served by the app itself (`script-src 'self'`, libraries vendored at pinned versions, no inline scripts), as progressive enhancement: every page must still work without JS. Would buy: interactive charts (zoom, series toggles), instant what-if sliders, filtering and review decisions without page reloads. Costs: more code and dependency updates to track, some tests need a real browser, slightly larger attack surface. Trigger: server-drawn charts or form-based what-if feel too limited in practice.
 
 ## Session log
+- 2026-11-24: Category normalization and rules; the partner's parsers and the store-card interest/installment fix (all 50 new statements imported); saved and the savings-account setting; a Year page, then merged into Cash flow with a Month | Year switch; expandable categories with per-charge and per-merchant fixes (money in too); merchant grouping by store (v9); learned categories per direction; Trends unusual-spending flags; Reconcile in-progress cut-off based on every regular account. Decisions: no third-party bank connections; CSV only if needed. 382 tests. Nothing scheduled next.
 - 2026-11-23 (later): Real data end to end. Multi-statement PDFs (credit union), configs for the real institutions, folder import (CLI + web), reset, account editing, Review/Overview/Issues pages, stable serve URL, spending-log layout support (Payment column, Monthly rows, Google CSV names). Fixed: same-origin form posts refused (`Origin: null`), suggest crash on masked account numbers, cards matched to the wrong account in bulk import, preview not seeing already-imported statements. Then the reconciler + Reconcile page (Review renamed Transactions). 284 tests. Then UI refresh (theme switch, new logo) and analytics: Cash flow, Trends, Insights. 304 tests.
 - 2026-11-23: Rebuilt the storage layer after the sandbox reset; added the spending-log reader (CSV + Google), CLI commands and web pages. Python 3.11+ now required (tomllib). Fixed fd leak on corrupt PDFs and a connection leak on failed Store init. 214 tests.
 - 2026-11-22 (newest): PDF parsing + UI: config suggester with balance-equation oracle, Flask web workbench, CLI subcommands, auto-discovered configs; switched web stack to Flask (see Decisions).

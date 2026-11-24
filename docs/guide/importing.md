@@ -72,4 +72,4 @@ See [Institution configs](../reference/institutions.md) for writing or adjusting
 ## Limits
 
 - Scanned (image-only) PDFs have no text and are rejected.
-- Bank CSV/OFX exports aren't read yet; use the PDF statement.
+- Bank CSV/OFX exports aren't read; use the PDF statement.
