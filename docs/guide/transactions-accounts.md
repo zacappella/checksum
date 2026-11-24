@@ -26,6 +26,7 @@ Each account has:
 | Type | Bank account or credit card. Can't change once statements are imported, since they were checked as that type |
 | Owner | me, partner or joint |
 | Last 4 digits | Optional. For banks that print sub-account numbers, the sub-account's ID; imports match on it |
+| Savings account | Bank accounts only. Money moved into it counts as [saved](cash-flow.md#saved). Accounts named like *savings* or *money market* are savings accounts until you choose; the list shows them as *Savings* |
 
 **Editing**: open an account and use *Edit this account*. The institution field suggests the exact names your configs
 use. Never enter a full account number: only the last four digits are accepted.

@@ -11,7 +11,7 @@ after their balances tie out.</p>
   <tbody>
   {% for a in accounts %}{% set s = stats[a.id] %}
     <tr><td><a href="{{ url_for('account_detail', account_id=a.id) }}">{{ a.name }}</a>{% if a.last4 %} <span class="muted">&middot;&middot;&middot;{{ a.last4 }}</span>{% endif %}</td>
-        <td>{{ a.institution }}</td><td>{{ "Credit card" if a.kind == "card" else "Bank" }}</td><td>{{ a.owner }}</td>
+        <td>{{ a.institution }}</td><td>{{ "Credit card" if a.kind == "card" else ("Savings" if a.is_savings else "Bank") }}</td><td>{{ a.owner }}</td>
         <td class="num">{{ s.statements }}</td><td class="num">{{ s.txns | pct }}</td>
         <td class="muted">{% if s.first %}{{ s.first }} to {{ s.last }}{% else %}nothing imported{% endif %}</td></tr>
   {% endfor %}

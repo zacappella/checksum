@@ -53,6 +53,12 @@ account and row hash).
   *Income*. See [Categories](#categories) for normalization and rules.
 - **Merchant key**: the description with leading `ACH`/`POS`/`Debit` and similar words and payment-processor prefixes
   (`SQ *`, `TST*`, ...) removed, then the first two words (store codes with more digits than letters dropped).
+- **Saved**: per month, the sum of every transaction on a savings account except those set aside as interest or
+  dividends (the `ignore_patterns`), plus, on other accounts, minus the amount of each transaction whose category is
+  a savings label (*Savings*, *Savings transfer*, *Transfer to/from savings*, *Investment(s)*, *Saved*) and that
+  isn't one leg of a transfer pair. In a provisional month: minus the amount of each sheet row with a savings label.
+  A bank account is a savings account when you set it, or by default when its name matches `savings` or
+  `money market`.
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
   accounts that average at least $50 of spending a month.
 - **Coverage**: the share of a month's spending that has a category.

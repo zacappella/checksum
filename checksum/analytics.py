@@ -21,7 +21,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .categories import NOT_SPENDING_LABELS as NOT_SPENDING, UNCATEGORIZED, Categorizer, not_spending
+from .categories import NOT_SPENDING_LABELS as NOT_SPENDING, UNCATEGORIZED, Categorizer, is_savings, not_spending
 from .reconcile import BankRow, Rules, classify_bank, reconcile
 
 PARTIAL_MIN_MONTHLY = 5000  # an account spending less than this a month on average can't make a month "partial"
@@ -92,6 +92,10 @@ class MonthFlow:
     by_category: dict[str, int] = field(default_factory=dict)
     partial: list[str] = field(default_factory=list)  # accounts whose statements don't cover the whole month
     categorized: int = 0  # spending that has a category
+    # Net money put into savings: moved into your savings accounts (interest and dividends aside), plus money
+    # categorized as savings or investment going to accounts not imported here. Not spending; part of the net.
+    saved: int = 0
+    income_by: dict[str, int] = field(default_factory=dict)  # money in by category
     # No statements cover this month yet: the figures come from the spending log (provisional until they arrive).
     provisional: bool = False
 
@@ -102,6 +106,11 @@ class MonthFlow:
     @property
     def net(self) -> int:
         return self.income - self.spending
+
+    @property
+    def kept(self) -> int:
+        """Net left in everyday accounts after what was saved."""
+        return self.net - self.saved
 
 
 @dataclass
@@ -204,7 +213,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
           rules: Rules | None = None, merchant_categories: dict[str, str] | None = None,
           recurring_names: list[tuple[str, int | None, str]] | None = None,
           covered_until: date | None = None, categorizer: Categorizer | None = None,
-          txn_categories: dict[tuple[int, str], str] | None = None) -> Analysis:
+          txn_categories: dict[tuple[int, str], str] | None = None,
+          savings_accounts: set[int] | None = None) -> Analysis:
     """bank_rows: dicts with id, account_id, account, kind, posted (date), amount_cents, description.
     statements: dicts with account, kind, period_start, period_end (dates), closing_cents."""
     rules = rules or Rules()
@@ -270,10 +280,18 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
     seen |= in_progress
     months = month_range(min(seen), max(seen)) if seen else []
     flows = {m: MonthFlow(m) for m in months}
+    savings_accounts = savings_accounts or set()
+    for t in txns:
+        if t.account_id in savings_accounts:
+            if not t.excluded_why.startswith("ignored by rule"):  # interest and dividends are growth, not saving
+                flows[t.month].saved += t.amount_cents
+        elif is_savings(t.category) and not t.excluded_why.startswith(("transfer from", "transfer to")):
+            flows[t.month].saved -= t.amount_cents  # to (or back from) savings that aren't imported
     for t in counted:
         f = flows[t.month]
         if t.flow == "income":
             f.income += t.amount_cents
+            f.income_by[t.category] = f.income_by.get(t.category, 0) + t.amount_cents
         else:  # spending is positive, a refund reduces it
             f.spending -= t.amount_cents
             f.by_category[t.category] = f.by_category.get(t.category, 0) - t.amount_cents
@@ -287,10 +305,13 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         rows = provisional_rows[m] = [s for s in sheet if f"{s.year:04d}-{s.month:02d}" == m]
         for s in rows:
             cat = cz.canonical(s.category)
+            if is_savings(cat):
+                f.saved -= s.amount_cents
             if not_spending(cat):
                 continue
             if s.amount_cents > 0 and "refund" not in cat.lower():  # a refund reduces spending
                 f.income += s.amount_cents
+                f.income_by[cat] = f.income_by.get(cat, 0) + s.amount_cents
             else:
                 f.spending -= s.amount_cents
                 f.by_category[cat] = f.by_category.get(cat, 0) - s.amount_cents

@@ -296,12 +296,49 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                log_rows=log_rows, log_count=len(a.provisional_rows.get(month, [])),
                                balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
                                categories=category_choices(a), savings_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
+                               saved_rate=round(f.saved * 100 / f.income, 1) if f.income > 0 else None,
                                month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
 
     def category_choices(a) -> list[str]:
         names = {c for c in a.categories + a.categorizer.categories()
                  if c != analytics.UNCATEGORIZED and not analytics.not_spending(c)}
         return sorted(names, key=str.lower) + ["Not spending"]
+
+    @app.get("/year")
+    def year_page():
+        a = analysis()
+        if not a.months:
+            return render_template("year.html", empty=True)
+        years = sorted({m[:4] for m in a.months}, reverse=True)
+        year = request.args.get("year") or years[0]
+        if year not in years:
+            abort(404, "No data for that year.")
+        ms = [m for m in a.months if m[:4] == year]
+        fl = [a.flows[m] for m in ms]
+        tot = dict(income=sum(f.income for f in fl), spending=sum(f.spending for f in fl),
+                   saved=sum(f.saved for f in fl), net=sum(f.net for f in fl))
+        spent, income = Counter(), Counter()
+        for f in fl:
+            spent.update(f.by_category)
+            income.update(f.income_by)
+        n = len(ms)
+        cats = [dict(name=c, total=v, per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
+                     months=sum(1 for f in fl if f.by_category.get(c)),
+                     meter=charts.meter(max(v, 0), max(tot["spending"], 1),
+                                        css="s-out" if c != analytics.UNCATEGORIZED else "s-muted", label=f"{c}: {charts.money(v)}"))
+                for c, v in sorted(spent.items(), key=lambda kv: -kv[1]) if v]
+        labels = [month_label(m, ms) + (" (log)" if a.flows[m].provisional else "") for m in ms]
+        chart = charts.bars(labels, [("Money in", "s-in", [f.income for f in fl]), ("Spending", "s-out", [f.spending for f in fl]),
+                                     ("Saved", "s-save", [f.saved for f in fl])],
+                            line=("Net", "s-net", [f.net for f in fl]), marks={i for i, f in enumerate(fl) if f.partial},
+                            title=f"Money in, spending and saved by month, {year}")
+        pct = lambda v: round(v * 100 / tot["income"], 1) if tot["income"] > 0 else None
+        return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
+                               income=[(c, v) for c, v in income.most_common() if v], chart=chart, n=n,
+                               saved_rate=pct(tot["saved"]), net_rate=pct(tot["net"]),
+                               provisional=[m for m in ms if a.flows[m].provisional],
+                               partial=[m for m in ms if a.flows[m].partial],
+                               uncategorized=spent.get(analytics.UNCATEGORIZED, 0))
 
     @app.get("/categories")
     def categories_page():
@@ -701,7 +738,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         try:
             store().update_account(account_id, name=f.get("name", ""), institution=f.get("institution", ""),
                                    kind=f.get("kind", ""), owner=f.get("owner", ""),
-                                   last4=f.get("last4", "").strip() or None)
+                                   last4=f.get("last4", "").strip() or None,
+                                   **({"savings": f["savings"] == "1"} if f.get("savings") in ("0", "1") else {}))
         except StoreError as e:
             return account_detail(account_id, error=str(e))
         return redirect(f"/accounts/{account_id}?saved=1")

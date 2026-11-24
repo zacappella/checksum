@@ -168,6 +168,9 @@ CREATE TABLE txn_categories (
   set_at TEXT NOT NULL,
   PRIMARY KEY (account_id, row_hash)
 );
+""", """
+-- Whether money moved into a bank account counts as saved: 1 yes, 0 no, NULL decided by its name.
+ALTER TABLE accounts ADD COLUMN savings INTEGER CHECK (savings IN (0, 1));
 """]
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -211,6 +214,17 @@ class Account:
     owner: str
     last4: str | None
     created_at: str
+    savings_setting: int | None = None  # 1/0 set by you; None: decided by the name
+
+    @property
+    def is_savings(self) -> bool:
+        """Money moved into it counts as saved. Bank accounts named like savings or money market are, unless you say
+        otherwise."""
+        if self.kind != "bank":
+            return False
+        if self.savings_setting is not None:
+            return bool(self.savings_setting)
+        return bool(SAVINGS_NAME.search(self.name))
 
 
 @dataclass
@@ -255,8 +269,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+SAVINGS_NAME = re.compile(r"\bsavings?\b|money ?market", re.I)
+
+
 def _account(r: sqlite3.Row) -> Account:
-    return Account(r["id"], r["name"], r["institution"], r["kind"], r["owner"], r["last4"], r["created_at"])
+    return Account(r["id"], r["name"], r["institution"], r["kind"], r["owner"], r["last4"], r["created_at"],
+                   r["savings"])
 
 
 class Store:
@@ -339,7 +357,7 @@ class Store:
     _KEEP = object()
 
     def update_account(self, account_id: int, *, name=_KEEP, institution=_KEEP, kind=_KEEP, owner=_KEEP,
-                       last4=_KEEP) -> Account:
+                       last4=_KEEP, savings=_KEEP) -> Account:
         """Change any of the fields (last4=None clears it). The type can't change once statements are stored,
         since they were checked as bank or card statements."""
         cur = self.account(account_id)
@@ -353,10 +371,11 @@ class Store:
         self._check_account(**new)
         if new["kind"] != cur.kind and self.statements(account_id):
             raise StoreError(f"{cur.name!r} already has {cur.kind} statements; its type can't change.")
+        savings = cur.savings_setting if savings is keep else (None if savings is None else int(bool(savings)))
         try:
             with self.conn:
-                self.conn.execute("UPDATE accounts SET name=?, institution=?, kind=?, owner=?, last4=? WHERE id=?",
-                                  (*new.values(), account_id))
+                self.conn.execute("UPDATE accounts SET name=?, institution=?, kind=?, owner=?, last4=?, savings=? "
+                                  "WHERE id=?", (*new.values(), savings, account_id))
         except sqlite3.IntegrityError:
             raise StoreError(f"An account named {new['name']!r} already exists.")
         return self.account(account_id)
@@ -538,7 +557,8 @@ class Store:
                       for r in self.conn.execute("SELECT s.*, a.name, a.kind FROM statements s JOIN accounts a ON a.id = s.account_id")]
         sheet, sheet_bank, months = self.recon_inputs()
         return build(bank, statements, sheet, sheet_bank, months, rules, self.merchant_categories(), self.recurring_names(),
-                     self.statements_cover_until(), self.categorizer(rules), self.txn_categories())
+                     self.statements_cover_until(), self.categorizer(rules), self.txn_categories(),
+                     {a.id for a in self.accounts() if a.is_savings})
 
     def categorizer(self, rules=None):
         """Category normalization from every label in use and your merge decisions."""

@@ -182,6 +182,7 @@ table.compact th[scope=row] { color: var(--muted); font-weight: 650; text-transf
 .stats > .t-ok { --tile: var(--ok); } .stats > .t-ok::before { background: var(--ok); }
 .stats > .t-warn { --tile: var(--warn); } .stats > .t-warn::before { background: var(--warn); }
 .stats > .t-bad { --tile: var(--bad); } .stats > .t-bad::before { background: var(--bad); }
+.stats > .t-save { --tile: var(--teal); } .stats > .t-save::before { background: var(--teal); }
 .stats > .t-muted { --tile: var(--muted); } .stats > .t-muted::before { background: var(--line); }
 .stats a { color: inherit; text-decoration: none; }
 
@@ -268,14 +269,14 @@ section[id], [id^="f-"], [id^="i-"] { scroll-margin-top: 5rem; }
 .chart .mark { fill: none; stroke: var(--warn); stroke-dasharray: 4 4; opacity: .55; }
 .bar { transition: opacity .12s; } .bar:hover { opacity: .78; }
 .s-in { fill: var(--ok); stroke: var(--ok); } .s-out { fill: var(--bad); stroke: var(--bad); }
-.s-net { fill: var(--accent); stroke: var(--accent); } .s-accent { fill: var(--accent); stroke: var(--accent); }
+.s-net { fill: var(--accent); stroke: var(--accent); } .s-save { fill: var(--teal); stroke: var(--teal); } .s-accent { fill: var(--accent); stroke: var(--accent); }
 .s-muted { fill: var(--muted); stroke: var(--muted); }
 .line { fill: none !important; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .dot { stroke: var(--surface) !important; stroke-width: 2; }
 .chart-card { gap: .4rem; } .chart-card h2 { margin: 0 0 .2rem; } .chart-card details { box-shadow: none; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem; font-size: .85rem; color: var(--muted); margin: .2rem 0 0; }
 .key { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: -.45rem; vertical-align: -1px; }
-.key.s-in { background: var(--ok); } .key.s-out { background: var(--bad); } .key.s-net { background: var(--accent); }
+.key.s-in { background: var(--ok); } .key.s-out { background: var(--bad); } .key.s-net { background: var(--accent); } .key.s-save { background: var(--teal); }
 .key.line { height: .22rem; border-radius: 2px; width: 1rem; }
 .spark { display: block; } .spark .line { stroke-width: 2; }
 .meter { width: 100%; height: 8px; display: block; } .meter .track { fill: var(--surface-2); } .meter .fill { stroke: none; }

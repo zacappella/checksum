@@ -53,7 +53,7 @@ in `store.py`. Current schema version: **6**.
 
 | Table | Holds |
 |---|---|
-| `accounts` | Name, institution, kind (bank/card), owner (me/partner/joint), last 4 digits |
+| `accounts` | Name, institution, kind (bank/card), owner (me/partner/joint), last 4 digits, savings (1/0, or empty: by name) |
 | `statements` | One per account and period: opening/closing balance, source hash; unique per account and period |
 | `bank_txns` | Statement transactions in signed cents (negative = money out); de-duplicated per account by a row hash |
 | `sheet_tabs`, `sheet_entries`, `sheet_problems` | The synced spending log: tabs, rows (with `day_known` for Monthly rows), problems (with a content fingerprint) |

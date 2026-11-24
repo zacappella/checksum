@@ -15,8 +15,8 @@
 <div class="stats">
   <div class="t-ok"><strong>{{ f.income | money }}</strong><span>money in</span></div>
   <div class="t-bad"><strong>{{ f.spending | money }}</strong><span>spending</span></div>
-  <div class="{{ 't-ok' if f.net >= 0 else 't-bad' }}"><strong>{{ f.net | flow }}</strong><span>net</span></div>
-  <div><strong>{{ (savings_rate ~ "%") if savings_rate is not none else "n/a" }}</strong><span>of income kept</span></div>
+  <div class="t-save"><strong>{{ f.saved | flow }}</strong><span>saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}</span></div>
+  <div class="{{ 't-ok' if f.net >= 0 else 't-bad' }}"><strong>{{ f.net | flow }}</strong><span>net{% if savings_rate is not none %} ({{ savings_rate }}% of money in kept){% endif %}</span></div>
 </div>
 {% if f.provisional %}<p class="banner info" role="status"><strong>In progress.</strong> No statements cover {{ month }} yet
   (they run to {{ a.covered_until }}), so these figures come from your spending log ({{ log_count }} entries). They
@@ -31,14 +31,16 @@
     {% if any_partial %}<span class="muted">&middot; * partial month (statements don't cover all of it)</span>{% endif %}
     {% if a.provisional_rows %}<span class="muted">&middot; (log): no statements yet, from your spending log</span>{% endif %}</p>
   <details><summary>Numbers</summary>
-    <table><thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Spending</th><th class="num">Net</th><th>Note</th></tr></thead>
+    <table><thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Spending</th><th class="num">Saved</th><th class="num">Net</th><th>Note</th></tr></thead>
     <tbody>{% for m in shown | reverse %}{% set x = a.flows[m] %}<tr><td><a href="{{ url_for('cashflow', month=m) }}">{{ m }}</a></td>
-      <td class="num in">{{ x.income | money }}</td><td class="num out">{{ x.spending | money }}</td><td class="num">{{ x.net | flow }}</td>
+      <td class="num in">{{ x.income | money }}</td><td class="num out">{{ x.spending | money }}</td><td class="num">{{ x.saved | flow }}</td><td class="num">{{ x.net | flow }}</td>
       <td class="muted">{% if x.provisional %}in progress: from your spending log{% elif x.partial %}partial: {{ x.partial | join(", ") }}{% endif %}</td></tr>{% endfor %}</tbody></table>
   </details>
 </section>
-<p class="muted">Money moving between your own accounts (card payments, transfers) isn't counted, so a card purchase counts
-   once: when you make it. Refunds reduce spending.</p>
+<p class="muted">Money moving between your own accounts (card payments, transfers) isn't spending, so a card purchase counts
+   once: when you make it. Refunds reduce spending. <strong>Saved</strong> is the money moved into your
+   <a href="{{ url_for('accounts') }}">savings accounts</a> (less what was taken out), plus anything categorized as
+   savings or investment; it's part of the net, not spending.</p>
 
 <h2>Where {{ month }}'s money went</h2>
 <table class="cats">

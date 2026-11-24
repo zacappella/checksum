@@ -2,7 +2,7 @@
 {% block title %}{{ account.name }} &middot; Checksum{% endblock %}
 {% block main %}
 <h1>{{ account.name }}</h1>
-<p class="muted">{{ account.institution }} &middot; {{ "credit card" if account.kind == "card" else "bank account" }} &middot; owner: {{ account.owner }}{% if account.last4 %} &middot; &middot;&middot;&middot;{{ account.last4 }}{% endif %}</p>
+<p class="muted">{{ account.institution }} &middot; {{ "credit card" if account.kind == "card" else "bank account" }} &middot; owner: {{ account.owner }}{% if account.last4 %} &middot; &middot;&middot;&middot;{{ account.last4 }}{% endif %}{% if account.is_savings %} &middot; <span class="pill ok">savings</span>{% endif %}</p>
 {% if saved %}<div class="banner ok" role="status"><strong>&#10003; Saved.</strong></div>{% endif %}
 {% if error %}<div class="banner bad" role="alert"><strong>&#10007; {{ error }}</strong></div>{% endif %}
 <details{{ " open" if error }}>
@@ -23,6 +23,16 @@
     <select id="owner" name="owner">{% for o in owners %}<option value="{{ o }}"{{ " selected" if o == account.owner }}>{{ o }}</option>{% endfor %}</select>
     <label for="last4">Last 4 digits (optional; for a credit-union share, its ID, e.g. 0001)</label>
     <input id="last4" name="last4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="{{ account.last4 or "" }}">
+    {% if account.kind == "bank" %}
+    <label for="savings">Savings account</label>
+    <select id="savings" name="savings">
+      <option value="1"{{ " selected" if account.is_savings }}>Yes: money moved into it counts as saved</option>
+      <option value="0"{{ " selected" if not account.is_savings }}>No: an everyday account</option>
+    </select>
+    <p class="muted">Transfers between your accounts are never spending. Into a savings account, they count as
+       <strong>saved</strong> on Cash flow and Year (out of one, as saved money being used); interest and dividends
+       don't count. Accounts named like savings or money market are savings accounts until you choose.</p>
+    {% endif %}
     <button type="submit">Save</button>
   </form>
 </details>

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{% if year %}{{ year }}{% else %}Year{% endif %} &middot; Checksum{% endblock %}
+{% block main %}
+<div class="page-head"><div><p class="eyebrow">The year so far</p><h1>Year{% if year %} <span class="muted-h">{{ year }}</span>{% endif %}</h1></div>
+{% if not empty and years | length > 1 %}
+<form class="inline-filter" method="get" action="{{ url_for('year_page') }}">
+  <label>Year <select name="year">{% for y in years %}<option{{ " selected" if y == year }}>{{ y }}</option>{% endfor %}</select></label>
+  <button type="submit" class="secondary">Show</button>
+</form>
+{% endif %}</div>
+
+{% if empty %}
+<p class="muted">Nothing to show yet. <a href="{{ url_for('import_folder_page') }}">Import statements</a> first.</p>
+{% else %}
+<p>Everything from {{ months[0] }} to {{ months[-1] }} ({{ n }} month{{ "s" if n != 1 }}) added up, with the same rules as
+   <a href="{{ url_for('cashflow') }}">Cash flow</a>: money moving between your accounts isn't spending, refunds reduce
+   spending, and money moved into savings is <strong>saved</strong>.</p>
+<div class="stats">
+  <div class="t-ok"><strong>{{ tot.income | money }}</strong><span>money in</span></div>
+  <div class="t-bad"><strong>{{ tot.spending | money }}</strong><span>spending ({{ (tot.spending // n) | money }} a month)</span></div>
+  <div class="t-save"><strong>{{ tot.saved | flow }}</strong><span>saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}</span></div>
+  <div class="{{ 't-ok' if tot.net >= 0 else 't-bad' }}"><strong>{{ tot.net | flow }}</strong><span>net{% if net_rate is not none %} ({{ net_rate }}% of money in){% endif %}</span></div>
+</div>
+{% if provisional %}<p class="banner info" role="status"><strong>Includes {{ provisional | join(", ") }} from your spending log.</strong>
+  No statements cover {{ "it" if provisional | length == 1 else "them" }} yet, so those figures are provisional.</p>{% endif %}
+{% if partial %}<p class="banner warn"><strong>Partial months: {{ partial | join(", ") }}.</strong> Some accounts' statements
+  don't cover all of them, so totals may be low.</p>{% endif %}
+
+<section class="card chart-card">
+  <h2>Month by month</h2>
+  {{ chart }}
+  <p class="legend"><span class="key s-in"></span>Money in <span class="key s-out"></span>Spending <span class="key s-save"></span>Saved <span class="key s-net line"></span>Net</p>
+  <table><thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Spending</th><th class="num">Saved</th><th class="num">Net</th><th>Note</th></tr></thead>
+  <tbody>{% for m in months %}{% set x = a.flows[m] %}<tr><td><a href="{{ url_for('cashflow', month=m) }}">{{ m }}</a></td>
+    <td class="num in">{{ x.income | money }}</td><td class="num out">{{ x.spending | money }}</td><td class="num">{{ x.saved | flow }}</td>
+    <td class="num">{{ x.net | flow }}</td>
+    <td class="muted">{% if x.provisional %}from your spending log{% elif x.partial %}partial{% endif %}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th>Total</th><th class="num">{{ tot.income | money }}</th><th class="num">{{ tot.spending | money }}</th>
+    <th class="num">{{ tot.saved | flow }}</th><th class="num">{{ tot.net | flow }}</th><th></th></tr></tfoot></table>
+</section>
+
+<h2>Spending by category</h2>
+{% if cats %}
+<table class="cats">
+  <thead><tr><th>Category</th><th class="num">Total</th><th class="num">Per month</th><th class="num">Months</th><th class="share">Share</th></tr></thead>
+  <tbody>{% for c in cats %}<tr><td><strong>{{ c.name }}</strong></td><td class="num">{{ c.total | money }}</td>
+    <td class="num muted">{{ c.per_month | money }}</td><td class="num muted">{{ c.months }} of {{ n }}</td>
+    <td class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></td></tr>{% endfor %}</tbody>
+</table>
+<p class="muted">Per month is the total divided by {{ n }} month{{ "s" if n != 1 }}.{% if uncategorized %}
+   {{ uncategorized | money }} has no category yet: <a href="{{ url_for('categories_page') }}#uncategorized">categorize it</a>.{% endif %}</p>
+{% else %}
+<p class="muted">No spending in {{ year }}.</p>
+{% endif %}
+
+{% if income %}
+<h2>Money in by category</h2>
+<table><thead><tr><th>Category</th><th class="num">Total</th><th class="num">Share</th></tr></thead>
+<tbody>{% for c, v in income %}<tr><td><strong>{{ c }}</strong></td><td class="num in">{{ v | money }}</td>
+  <td class="num muted">{{ (v * 100 / tot.income) | round(1) if tot.income else 0 }}%</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+{% endif %}
+{% endblock %}

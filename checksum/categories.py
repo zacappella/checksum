@@ -23,7 +23,7 @@ NOT_SPENDING = "Not spending"
 KEEP = "\x00keep"  # a decision meaning "this label stays its own category"
 # Labels meaning "this isn't spending or income" (money moving to savings, investments or your other accounts).
 NOT_SPENDING_LABELS = ("not spending", "transfer", "transfers", "savings", "savings transfer", "transfer from savings",
-                       "transfer to savings", "investment", "investments")
+                       "transfer to savings", "investment", "investments", "saved")
 
 
 def label_key(label: str) -> str:
@@ -41,6 +41,14 @@ def label_key(label: str) -> str:
 
 
 _NOT_SPENDING_KEYS = {label_key(c) for c in NOT_SPENDING_LABELS}
+# The not-spending labels that mean money put aside (counted as saved when it leaves for an account not imported here).
+SAVINGS_LABELS = ("savings", "savings transfer", "transfer to savings", "transfer from savings", "investment",
+                  "investments", "saved")
+_SAVINGS_KEYS = {label_key(c) for c in SAVINGS_LABELS}
+
+
+def is_savings(category: str | None) -> bool:
+    return label_key(category or "") in _SAVINGS_KEYS
 
 
 def not_spending(category: str | None) -> bool:
