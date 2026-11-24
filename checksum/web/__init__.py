@@ -334,6 +334,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                     items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
         for v in items.values():
             v.sort(key=lambda x: (x["date"], x["amount"]))
+        # Per merchant (all time): how many charges, and in which categories, so "Merchant" says what it would change.
+        merchants: dict[str, Counter] = {}
+        for t in a.txns:
+            if t.flow in ("spending", "refund"):
+                merchants.setdefault(t.merchant, Counter())[t.category] += 1
         cats = [dict(name=c, total=v, items=items.get(c, []), slug=re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-") or "x", per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
                      months=sum(1 for f in fl if f.by_category.get(c)),
                      meter=charts.meter(max(v, 0), max(tot["spending"], 1),
@@ -346,7 +351,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                             title=f"Money in, spending and saved by month, {year}")
         pct = lambda v: round(v * 100 / tot["income"], 1) if tot["income"] > 0 else None
         return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
-                               opened=request.args.get("open"), categories=category_choices(a),
+                               opened=request.args.get("open"), categories=category_choices(a), merchants=merchants,
+                               title=analytics.title,
                                sources=dict(txn="set on this charge", yours="set for the merchant", sheet="spending log",
                                             learned="learned", rule="rule", none="none"),
                                income=[(c, v) for c, v in income.most_common() if v], chart=chart, n=n,

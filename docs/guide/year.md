@@ -22,10 +22,15 @@ An open category lists every charge in it for the year: date, description (with 
 charge, and the spreadsheet vendor it was matched to), account, amount, and where its category came from (*spending
 log*, *learned*, *rule*, *set for the merchant*, *set on this charge*). The entries add up to the category's total.
 
+Under each description is the **merchant** the charge is grouped under (the description without card-network
+prefixes and store numbers, e.g. *Corner Cafe*), how many charges that merchant has in all your data, and, when
+they're not all in one category, how they're split ("12 charges in 2 categories: Dining 10, Groceries 2"). That tells
+you whether fixing the whole merchant is right.
+
 If a charge is in the wrong category, type the right one (your categories are suggested) and choose:
 
 - **This one** to change just that charge;
-- **Merchant** to change every charge from that merchant, past and future.
+- **Merchant (n)** to change all *n* charges from that merchant, and future ones.
 
 The page reloads with the same category open. A month in progress lists its spreadsheet rows instead (marked
 *Spending log*); change those in the spreadsheet, since there's no statement transaction yet.

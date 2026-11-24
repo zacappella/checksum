@@ -97,6 +97,8 @@ class TestPages(PagesBase):
         self.assertEqual(groceries.count('<td class="nowrap">'), 4)  # July to October
         self.assertIn("-$1,050.00", groceries)  # the entries add up to the total
         self.assertIn('<span class="pill src">set for the merchant</span>', groceries)
+        self.assertIn('<span class="merchant">Grocer</span>', groceries)
+        self.assertIn(">Merchant (4)</button>", groceries)
         self.assertIn('value="/year?year=2026&amp;open=Groceries#cat-groceries"', groceries)
         self.assertNotIn('id="cat-groceries" open', html)
         self.assertIn('id="cat-groceries" open', self.get("/year", open="Groceries")[1])
@@ -108,6 +110,8 @@ class TestPages(PagesBase):
         html = self.get("/year", open="Hobbies")[1]
         hobbies = html.split('id="cat-hobbies" open')[1].split("</details>")[0]
         self.assertIn("MYSTERY SHOP", hobbies)
+        uncategorized = html.split('id="cat-uncategorized"')[1].split("</details>")[0]
+        self.assertIn("4 charges in 2 categories:", uncategorized)  # the other three are still uncategorized
         self.assertIn("set on this charge", hobbies)
 
     def test_year_page_empty(self):

@@ -41,9 +41,10 @@
 
 <h2 id="categories">Spending by category</h2>
 {% if cats %}
-<p class="muted">Click a category to see the charges behind it. If one is in the wrong category, type the right one and
-   choose <strong>This one</strong> (just that charge) or <strong>Merchant</strong> (every charge from the merchant,
-   past and future).</p>
+<p class="muted">Click a category to see the charges behind it. Under each description is the merchant it's grouped
+   under, with how many charges it has (and their categories, if they differ). If a charge is in the wrong category,
+   type the right one and choose <strong>This one</strong> (just that charge) or <strong>Merchant (n)</strong> (all n
+   charges from the merchant, and future ones).</p>
 <datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
 <div class="ycats">
   <div class="ycat-head" aria-hidden="true"><span>Category</span><span class="num">Total</span><span class="num">Per month</span>
@@ -59,6 +60,9 @@
       <tbody>{% for i in c["items"] %}{% if i.txn %}{% set t = i.txn %}<tr>
         <td class="nowrap">{{ t.posted }}</td>
         <td>{% if t.label %}<strong>{{ t.label }}</strong> &middot; {% endif %}{{ t.description }}
+          {% set mc = merchants.get(t.merchant, {}) %}{% set mn = mc.values() | sum %}
+          <br><span class="merchant">{{ title(t.merchant) }}</span> <span class="muted small">&middot; {{ mn }} charge{{ "s" if mn != 1 }}{% if mc | length > 1 %} in {{ mc | length }} categories:
+            {% for cat, k in mc.most_common() %}{{ cat }} {{ k }}{{ ", " if not loop.last }}{% endfor %}{% endif %}</span>
           {% if t.sheet_links %}<br><span class="muted small">logged as {{ t.sheet_links[0][0] }}</span>{% endif %}</td>
         <td class="muted">{{ t.account }}</td>
         <td class="num {{ 'out' if t.amount_cents < 0 else 'in' }}">{{ t.amount_cents | flow }}</td>
@@ -69,7 +73,8 @@
           <input type="hidden" name="next" value="{{ back }}">
           <input name="category" list="cat-choices" required maxlength="40" placeholder="Change to" aria-label="New category for {{ t.description }} on {{ t.posted }}">
           <button type="submit" class="secondary">This one</button>
-          <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}">Merchant</button>
+          <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}"
+                  title="Every charge from {{ title(t.merchant) }}, past and future ({{ mn }} so far)">Merchant ({{ mn }})</button>
         </form></td></tr>
       {% else %}{% set s = i.row %}<tr>
         <td class="nowrap">{% if s.day_known %}{{ s.entry_date }}{% else %}{{ s.entry_date.strftime("%Y-%m") }} (monthly){% endif %}</td>

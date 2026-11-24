@@ -317,7 +317,8 @@ details.ycat[open] { padding-bottom: 0; }
 .ytxns { margin: 0 .6rem .8rem; width: calc(100% - 1.2rem); box-shadow: none; }
 .ytxns td:nth-child(2) { min-width: 12rem; }
 .ytxns td:last-child { width: 1%; }
-.ytxns .pill.src { margin: 0 0 .3rem; }
+.ytxns .ytxns .merchant { font-weight: 650; font-size: .86rem; color: var(--accent); }
+.pill.src { margin: 0 0 .3rem; }
 .ytxns .cat-form { flex-wrap: nowrap; }
 .ytxns .cat-form input { width: 7.5rem; }
 details.ycat[open] { overflow-x: auto; }
