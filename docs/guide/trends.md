@@ -37,7 +37,7 @@ Each card shows:
 |---|---|
 | Name | Yours, if you gave it one; otherwise the merchant. The bank's merchant, account and category are shown below it. |
 | Amount | The usual monthly amount and the yearly total |
-| In your sheet | The spending-log line it was matched to, for example *Evergreen Auto · Car · Monthly*, so you can find it on both sides. "Not found in synced months" means it has never been logged. |
+| In your sheet | The spending-log line it was matched to, for example *Evergreen Auto · Car · Monthly*, so you can find it on both sides. **Not logged** (in red) means it was charged in months you did log, but isn't in the log. *No spending log for those months* means its months have no spending-log tab, which is fine. Without any spending log the line isn't shown. |
 | Usually | The usual day of the month |
 | Last charge / Next expected | When it last posted and when it's due next |
 | Badges | **price up** when the amount rose; **stopped?** when it's well overdue (a paid-off loan, a cancellation, or a move to another account) |

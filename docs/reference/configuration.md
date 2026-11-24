@@ -9,7 +9,8 @@ settings and **paths** to secrets, never the secrets themselves. Create a commen
 
 ## `[sheet]`
 
-Where the spending log comes from and how to read it.
+Where the spending log comes from and how to read it. The whole section is optional: without it (or without a
+`config.toml` at all) Checksum runs without a spending log.
 
 | Setting | Values | Meaning |
 |---|---|---|

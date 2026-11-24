@@ -38,6 +38,12 @@ In a statement, not in the sheet
 In the sheet, not in any statement
 :   A typo in the amount or date, a cash purchase, or something paid from an account that isn't imported.
 
+## Months without a spending log
+
+Only months with a spending-log tab are reconciled. Months that have statements but no tab (before you started logging,
+or a month you skipped) are listed as *not tracked* under the tiles; they aren't errors, and they still count on every
+other page. With no spending log at all, Reconcile just explains what it needs.
+
 ## Months in progress { #in-progress }
 
 The current month never has statements yet, so checking it would turn every spreadsheet row into an "only in the sheet"

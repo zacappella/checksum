@@ -12,7 +12,11 @@ match a bank or card transaction, and every transaction should be in the sheet u
 accounts.</p>
 {% if rules_error %}<div class="banner bad" role="alert"><strong>&#10007; [reconcile] settings in config.toml:</strong> {{ rules_error }} (using the defaults)</div>{% endif %}
 
-{% if not months %}
+{% if not months and no_log %}
+  <p class="banner info" role="status"><strong>No spending log set up.</strong> Reconcile compares a spending log with
+     your statements, so there's nothing to check. The log is optional; see <a href="{{ url_for('sheet') }}">Spending log</a>
+     to add one.</p>
+{% elif not months %}
   <p class="muted">Nothing to reconcile yet: <a href="{{ url_for('sheet') }}">sync the spending log</a> and
      <a href="{{ url_for('import_folder_page') }}">import statements</a> first.</p>
 {% else %}
@@ -33,6 +37,8 @@ accounts.</p>
   <div class="t-muted"><strong>{{ r.set_aside | length }}</strong><span>transfers &amp; set aside</span></div>
   {% if r.waiting %}<div class="t-muted"><strong>{{ r.waiting | length }}</strong><span>waiting for statements</span></div>{% endif %}
 </div>
+{% if untracked %}<p class="muted">Not tracked in your spending log, so not reconciled: {{ untracked | join(", ") }}.
+   That's fine: those months still count everywhere else.</p>{% endif %}
 <p class="muted">{{ r.sheet_rows }} sheet rows and {{ r.bank_rows }} statement transactions this month. Sheet rows paid from an
    account that isn't imported can't match: mark those <em>Other account</em>.</p>
 

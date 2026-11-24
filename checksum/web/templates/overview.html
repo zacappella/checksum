@@ -68,7 +68,10 @@
 {% endif %}
 
 <h2>Spending log</h2>
-{% if sheet_error %}
+{% if no_log %}
+<p class="muted">None set up. It's optional: with one, Checksum also checks what you logged against your statements and
+   categorizes spending from it. <a href="{{ url_for('sheet') }}">How to set one up</a>.</p>
+{% elif sheet_error %}
 <p class="muted">Not set up yet: <a href="{{ url_for('sheet') }}">how to set it up</a>.</p>
 {% elif tabs %}
 <p>{{ tabs | length }} month tab(s), {{ tabs | sum(attribute="entries") }} entries{% if last %}; last synced

@@ -6,6 +6,21 @@ row per purchase. Checksum reads it **read-only** and checks it against your sta
 ![Spending log page](../assets/screenshots/spending-log.png#only-light)
 ![Spending log page](../assets/screenshots/spending-log-dark.png#only-dark)
 
+## It's optional { #optional }
+
+Statements, cash flow, trends, recurring charges and insights all work without a spending log. With no `config.toml`
+(or no `[sheet]` section in it), Checksum treats the log as not set up rather than as an error: the Overview doesn't ask
+for it, and nothing warns about it. A *broken* `config.toml` is still reported.
+
+What a log adds:
+
+- [Reconcile](reconcile.md): what you logged checked against what the bank shows;
+- categories: most transactions get theirs from the spreadsheet row they match, and other charges from the same
+  merchant learn it. Without a log, only merchants you categorize yourself on [Cash flow](cash-flow.md) have one.
+
+**Skipping months is fine too.** Months with statements but no spending-log tab (before you started logging, or a month
+you didn't log) simply aren't reconciled; Reconcile lists them as *not tracked*, and they count everywhere else as usual.
+
 ## Layout Checksum understands
 
 - **One month per tab or file.** The month comes from the name: `Jan 2026`, `January 2026`, `2026-01`, `01/2026`, or

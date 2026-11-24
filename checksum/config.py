@@ -66,6 +66,10 @@ class ConfigError(Exception):
     pass
 
 
+class NoSpendingLog(ConfigError):
+    """No spending log is set up (no config.toml, or no [sheet] section). That's allowed: the log is optional."""
+
+
 @dataclass(frozen=True)
 class SheetConfig:
     source: str = "csv"
@@ -141,13 +145,13 @@ def parse_sheet_config(data: dict) -> SheetConfig:
 def load_sheet_config(path: Path | None = None) -> SheetConfig:
     path = path or config_path()
     if not path.exists():
-        raise ConfigError(f"No config file at {path}. Create one with: python -m checksum sheet init")
+        raise NoSpendingLog(f"No config file at {path}. Create one with: python -m checksum sheet init")
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path} is not valid TOML: {e}")
     if "sheet" not in data:
-        raise ConfigError(f"{path} has no [sheet] section.")
+        raise NoSpendingLog(f"{path} has no [sheet] section.")
     return parse_sheet_config(data["sheet"])
 
 

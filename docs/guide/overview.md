@@ -42,8 +42,9 @@ Each account's closing balance on its most recent statement, with the date. Card
 
 ## Getting started
 
-On a fresh install the Overview shows a short checklist instead: import statements, set up the spending log, sync it.
-Each step ticks itself off.
+On a fresh install the Overview shows a short checklist: import statements, set up the spending log, sync it. Each step
+ticks itself off. The spending-log steps only appear while a log is set up but not working yet; without a log
+(it's [optional](spending-log.md#optional)), importing statements is the only step.
 
 ## Light and dark
 

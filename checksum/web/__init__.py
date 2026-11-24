@@ -33,7 +33,7 @@ from flask import Flask, Response, abort, g, redirect, render_template, request,
 
 from .. import analytics
 from ..bulk import import_folder
-from ..config import ConfigError, load_reconcile_rules, load_sheet_config, load_statements_folder
+from ..config import ConfigError, NoSpendingLog, load_reconcile_rules, load_sheet_config, load_statements_folder
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
 from ..money import fmt_cents
@@ -164,10 +164,31 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         sheet, bank, months = st.recon_inputs()
         return reconcile(sheet, bank, months, rules, st.statements_cover_until()), st.recon_decisions(), err
 
+    def month_ranges(ms: list[str]) -> list[str]:
+        """["2026-01", "2026-02", "2026-04"] -> ["2026-01 – 2026-02", "2026-04"]."""
+        out, run = [], []
+        for m in sorted(ms):
+            if run and analytics.month_range(run[-1], m)[1:] != [m]:
+                out.append(run[0] if len(run) == 1 else f"{run[0]} – {run[-1]}")
+                run = []
+            run.append(m)
+        if run:
+            out.append(run[0] if len(run) == 1 else f"{run[0]} – {run[-1]}")
+        return out
+
     @app.get("/reconcile")
     def reconcile_page():
         results, decisions, rules_error = run_reconcile()
         months = sorted(results, reverse=True)
+        try:
+            config_loader()
+            no_log = False
+        except NoSpendingLog:
+            no_log = True
+        except ConfigError:
+            no_log = False
+        # Months with statements but no spending-log tab: not reconciled, and that's fine (not tracked).
+        untracked = month_ranges([m for m in store().months() if m not in results]) if not no_log else []
         month = request.args.get("month") or (months[0] if months else "")
         if months and month not in results:
             abort(404, "No synced spending-log tab for that month.")
@@ -189,7 +210,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             fixed = [d for d in decisions.values() if d["month"] == month and d["decision"] == "confirmed"
                      and d["fingerprint"] not in current]
         return render_template("reconcile.html", months=months, month=month, r=r, status=status, counts=counts,
-                               covered_until=store().statements_cover_until(),
+                               covered_until=store().statements_cover_until(), no_log=no_log, untracked=untracked,
                                shown=shown, fixed=fixed, rules_error=rules_error)
 
     @app.post("/reconcile/decide")
@@ -333,6 +354,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                labels=[month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown],
                                top_merchants=top_merchants, provisional=a.flows[current].provisional,
                                coverage=coverage, recurring=a.recurring, title=analytics.title, as_of=a.as_of,
+                               logged={f"{t['year']:04d}-{t['month']:02d}" for t in store().sheet_tabs()},
                                baseline_ok=analytics.COVERAGE_FOR_BASELINE)
 
     @app.get("/insights")
@@ -374,8 +396,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     @app.get("/")
     def overview():
         st = store()
+        no_log = False
         try:
             sheet_cfg, sheet_error = config_loader(), None
+        except NoSpendingLog:
+            sheet_cfg, sheet_error, no_log = None, None, True  # optional: not an error
         except ConfigError as e:
             sheet_cfg, sheet_error = None, str(e)
         # Automatic pull: a Google spending log is re-synced when it's stale. A failure is recorded as a sync (so it
@@ -425,7 +450,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             if not stats[a.id]["statements"]:
                 attention.append(("info", f"No statements imported for {a.name} yet.", url_for("import_folder_page"),
                                   "Import"))
-        if sheet_error is None:
+        if sheet_cfg is not None:
             if last is None:
                 attention.append(("info", "The spending log has never been synced.", url_for("sheet"), "Sync"))
             elif not last["ok"]:
@@ -437,17 +462,19 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 if age >= SYNC_STALE_DAYS:
                     attention.append(("info", f"The spending log was last synced {age} days ago.", url_for("sheet"), "Sync"))
 
-        steps = [  # getting started: shown until each is done
+        steps = [  # getting started: shown until each is done (the spending log is optional)
             ("Import your statements", any(s["statements"] for s in stats.values()), url_for("import_folder_page")),
-            ("Set up the spending log (config.toml)", sheet_error is None, url_for("sheet")),
-            ("Sync the spending log", bool(tabs), url_for("sheet")),
         ]
+        if not no_log:
+            steps += [("Set up the spending log (config.toml)", sheet_error is None, url_for("sheet")),
+                      ("Sync the spending log", bool(tabs), url_for("sheet"))]
         months = st.months()
         tiles = dict(accounts=len(accounts), statements=sum(s["statements"] for s in stats.values()),
                      entries=sum(t["entries"] for t in tabs), review=recon_open + counts["open"])
         return render_template("overview.html", attention=attention, steps=steps, tiles=tiles, auto_synced=auto_synced,
                                setup_done=all(done for _, done, _ in steps), latest=st.latest_statements(),
                                month=months[0] if months else None, last=last, tabs=tabs, sheet_error=sheet_error,
+                               no_log=no_log,
                                sheet_ok=sheet_cfg is not None)
 
     @app.get("/check")
@@ -657,13 +684,16 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     def sheet_context(**extra):
         st = store()
+        no_log = False
         try:
             cfg = config_loader()
             config_error, source_kind = None, cfg.source
             source_where = str(cfg.csv_dir) if cfg.source == "csv" else None
+        except NoSpendingLog:
+            config_error, source_kind, source_where, no_log = None, None, None, True
         except ConfigError as e:
             config_error, source_kind, source_where = str(e), None, None
-        return dict(tabs=st.sheet_tabs(), last=st.last_sync(), counts=st.issue_counts(),
+        return dict(tabs=st.sheet_tabs(), last=st.last_sync(), counts=st.issue_counts(), no_log=no_log,
                     config_error=config_error, source_kind=source_kind, source_where=source_where, **extra)
 
     @app.get("/sheet")

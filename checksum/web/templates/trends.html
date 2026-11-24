@@ -38,7 +38,7 @@
 {% if recurring %}
 <p class="muted">Charges at a steady amount about once a month, in at least 3 months; a merchant with several (two loans
    at one servicer) is split by amount. Give each a name you'll recognize: it's used everywhere the charge appears.
-   <strong>In your sheet</strong> is how the reconciler matched it to your spending log.</p>
+   {% if logged %}<strong>In your sheet</strong> is how the reconciler matched it to your spending log.{% endif %}</p>
 <div class="recurring">
 {% for r in recurring %}
   <section class="card rec{{ ' stopped' if r.stopped(as_of) }}" id="r-{{ loop.index }}">
@@ -52,7 +52,10 @@
       <div class="rec-amount"><strong>{{ r.typical_cents | money }}</strong><span>a month &middot; {{ r.annual_cents | money }} a year</span></div>
     </div>
     <dl class="rec-facts">
-      <dt>In your sheet</dt><dd>{% if r.sheet %}{{ r.sheet | join("; ") }}{% else %}<span class="out">not found in synced months</span>{% endif %}</dd>
+      {% if r.sheet %}<dt>In your sheet</dt><dd>{{ r.sheet | join("; ") }}</dd>
+      {% elif r.months | select("in", logged) | list %}<dt>In your sheet</dt><dd><span class="out">not logged</span>
+        <span class="muted">(in {{ r.months | select("in", logged) | list | length }} month(s) you logged)</span></dd>
+      {% elif logged %}<dt>In your sheet</dt><dd class="muted">no spending log for those months</dd>{% endif %}
       <dt>Usually</dt><dd>around the {{ r.day }}{{ "st" if r.day in (1, 21, 31) else "nd" if r.day in (2, 22) else "rd" if r.day in (3, 23) else "th" }}</dd>
       <dt>Last charge</dt><dd>{{ r.last_date }} ({{ r.last_cents | money }})</dd>
       <dt>{{ "Was due" if r.stopped(as_of) else "Next expected" }}</dt><dd>{{ r.next_date }}</dd>

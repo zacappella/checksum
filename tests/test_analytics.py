@@ -361,3 +361,70 @@ class TestProvisionalMonths(unittest.TestCase):
         stmts = months_statements(CARD, months=((2026, 7), (2026, 8), (2026, 9)))  # July: a statement, no spending
         a = build(bank, stmts, merchant_categories={"GROCER": "Groceries"})
         self.assertEqual(a.typical("Groceries", "2026-10"), (20000, 2))
+
+
+class TestWithoutASpendingLog(PagesBase):
+    """Statements with no spending log, or with months the log doesn't cover, must not look like errors."""
+
+    def app_without_log(self):
+        from checksum.config import NoSpendingLog
+        from checksum.web import create_app
+        from tests.test_web import TOKEN
+
+        def none():
+            raise NoSpendingLog("No config file at /x.")
+        c = create_app(TOKEN, db_path=self.db, config_loader=none).test_client()
+        self.login(c)
+        return c
+
+    def test_no_log_is_optional_not_an_error(self):
+        c = self.app_without_log()
+        home = c.get("/").get_data(as_text=True)
+        self.assertNotIn("Getting started", home)  # statements are imported; the log steps aren't required
+        self.assertNotIn("never been synced", home)
+        self.assertIn("None set up. It's optional", home)
+        sheet = c.get("/sheet").get_data(as_text=True)
+        self.assertIn("No spending log set up.", sheet)
+        self.assertNotIn("Not configured", sheet)
+        self.assertIn("Reconcile compares a spending log with", c.get("/reconcile").get_data(as_text=True))
+        trends = c.get("/trends").get_data(as_text=True)
+        self.assertNotIn("<dt>In your sheet</dt>", trends)
+        self.assertNotIn("<strong>In your sheet</strong>", trends)
+        self.assertNotIn("not found", trends)
+
+    def test_a_broken_config_is_still_an_error(self):
+        import tempfile
+        from pathlib import Path
+        from checksum.config import ConfigError, NoSpendingLog, load_sheet_config
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            with self.assertRaises(NoSpendingLog):
+                load_sheet_config(p)
+            p.write_text("[statements]\nfolder = '/x'\n")
+            with self.assertRaises(NoSpendingLog):
+                load_sheet_config(p)
+            p.write_text("not = [toml")
+            with self.assertRaises(ConfigError) as cm:
+                load_sheet_config(p)
+            self.assertNotIsInstance(cm.exception, NoSpendingLog)
+
+    def sync_tab(self, name, text="Date,Cost,Merchant\n3,5.00,Somewhere\n"):
+        (self.csv / f"{name}.csv").write_text(text)
+        self.post("/sheet/sync", {"force": "1"})
+
+    def test_recurring_charge_missing_from_a_logged_month_is_flagged(self):
+        self.sync_tab("Oct 2026")  # the internet bill is charged in October but isn't in the log: a real gap
+        html = self.get("/trends")[1]
+        self.assertIn('<span class="out">not logged</span>', html)
+        self.assertIn("(in 1 month(s) you logged)", html)
+
+    def test_recurring_charge_in_untracked_months_is_not_an_error(self):
+        self.sync_tab("Jun 2026")  # the log covers none of the bill's months (July-October)
+        html = self.get("/trends")[1]
+        self.assertNotIn('<span class="out">not logged</span>', html)
+        self.assertIn("no spending log for those months", html)
+
+    def test_reconcile_names_months_without_a_log_tab(self):
+        self.sync_tab("Sep 2026")
+        html = self.get("/reconcile")[1]
+        self.assertIn("Not tracked in your spending log, so not reconciled: 2026-07 – 2026-08, 2026-10.", html)
