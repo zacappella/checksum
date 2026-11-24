@@ -206,12 +206,22 @@ class TestPages(PagesBase):
         self.assertIn("Balances over time", html)
         self.assertEqual(self.get("/cashflow", month="2025-01")[0], 404)
 
+    def test_cashflow_categories_open_to_their_charges(self):
+        html = self.get("/cashflow", month="2026-10")[1]
+        groceries = html.split('id="cat-groceries"')[1].split("</details>")[0]
+        self.assertEqual(groceries.count('<td class="nowrap">'), 1)  # just October's
+        self.assertIn("-$450.00", groceries)
+        self.assertIn('value="/cashflow?month=2026-10&amp;open=Groceries#cat-groceries"', groceries)
+        self.assertIn('id="cat-groceries" open', self.get("/cashflow", month="2026-10", open="Groceries")[1])
+
     def test_assigning_a_category_updates_everything(self):
         r = self.post("/merchants/category", {"merchant": "MYSTERY SHOP", "category": "Fun", "next": "/cashflow?month=2026-09"})
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/cashflow?month=2026-09"))
         _, html = self.get("/cashflow")
-        self.assertNotIn('name="merchant" value="MYSTERY SHOP"', html)
-        self.assertIn("Fun", html)
+        self.assertNotIn("Give these merchants a category", html)  # nothing uncategorized left
+        fun = html.split('id="cat-fun"')[1].split("</details>")[0]  # its charges, under the new category
+        self.assertIn("MYSTERY SHOP", fun)
+        self.assertIn('<span class="pill src">set for the merchant</span>', fun)
         r = self.post("/merchants/category", {"merchant": "MYSTERY SHOP", "category": "Fun", "next": "https://evil.example"})
         self.assertEqual(r.headers["Location"], "/cashflow")
         self.assertEqual(self.post("/merchants/category", {"merchant": "", "category": "x"}).status_code, 400)

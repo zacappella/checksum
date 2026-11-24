@@ -43,10 +43,13 @@ Which accounts are savings accounts, and what else counts as moved into savings:
   of it moved into savings.
 - **Money in and spending by month**: bars for each month with what was saved as a line; hover for exact values. A month
   marked `*` is *partial*: an account's statements don't cover all of it (accounts averaging under $50 a month of
-  spending don't count, so an idle card with a missing statement doesn't flag every month). *Numbers* expands the
-  same data as a table, with what was saved and moved into savings each month. The [Year](year.md) page adds it all up.
+  spending don't count, so an idle card with a missing statement doesn't flag every month). *Show as a table*, under
+  the chart, lists the same figures for each month (money in, spending, saved, moved into savings, and any note), with
+  each month linking to its page. The [Year](year.md) page adds it all up.
 - **Where the month's money went**: spending by category, its share of the month, and the **typical** amount (the
-  median of earlier months that are well categorized).
+  median of earlier months that are well categorized). **Click a category** to see the month's charges in it and fix
+  any in the wrong category (*This one* or *Merchant (n)*), exactly as on the [Year](year.md#checking-a-categorys-charges)
+  page; the page comes back with the category open. A month in progress lists its spreadsheet rows instead.
 - **Give these merchants a category**: the biggest uncategorized merchants of the last three months, each with a box
   to set its category. The choice applies to every past and future charge from that merchant. To categorize a single
   charge or merge duplicate labels, use [Categories](categories.md).

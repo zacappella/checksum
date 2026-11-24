@@ -266,10 +266,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                  line=("Saved", "s-net", [a.flows[m].net for m in shown]),
                                  marks={i for i, m in enumerate(shown) if a.flows[m].partial},
                                  title="Money in and spending by month")
+        items, _ = charge_items(a, [month])
         cats = []
         for cat, spent in sorted(f.by_category.items(), key=lambda kv: -kv[1]):
             typical, n = a.typical(cat, month)
-            cats.append(dict(name=cat, spent=spent, typical=typical, n=n,
+            cats.append(dict(name=cat, spent=spent, typical=typical, n=n, items=items.get(cat, []), slug=category_slug(cat),
                              meter=charts.meter(max(spent, 0), max(f.spending, 1), css="s-out" if cat != analytics.UNCATEGORIZED else "s-muted",
                                                 label=f"{cat}: {charts.money(spent)}")))
         month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
@@ -296,7 +297,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                log_rows=log_rows, log_count=len(a.provisional_rows.get(month, [])),
                                balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
                                categories=category_choices(a), saved_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
-                               month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
+                               month_label=month_label, any_partial=any(a.flows[m].partial for m in shown),
+                               opened=request.args.get("open"), merchants=merchant_counts(a), sources=SOURCES,
+                               title=analytics.title)
 
     def category_choices(a) -> list[str]:
         names = {c for c in a.categories + a.categorizer.categories()
@@ -322,33 +325,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             spent.update(f.by_category)
             income.update(f.income_by)
         n = len(ms)
-        # What makes up each category's total: statement transactions, or spending-log rows in months in progress.
-        items: dict[str, list] = {}
-        for t in a.txns:
-            if t.month in ms and not a.flows[t.month].provisional and t.flow in ("spending", "refund"):
-                items.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
-        for m in (m for m in ms if a.flows[m].provisional):
-            for s in a.provisional_rows.get(m, []):
-                cat = a.categorizer.canonical(s.category)
-                if not analytics.not_spending(cat) and (s.amount_cents < 0 or "refund" in cat.lower()):
-                    items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
-        in_items: dict[str, list] = {}  # the same for money in
-        for t in a.txns:
-            if t.month in ms and not a.flows[t.month].provisional and t.flow == "income":
-                in_items.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
-        for m in (m for m in ms if a.flows[m].provisional):
-            for s in a.provisional_rows.get(m, []):
-                cat = a.categorizer.canonical(s.category)
-                if s.amount_cents > 0 and not analytics.not_spending(cat) and "refund" not in cat.lower():
-                    in_items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
-        for v in list(items.values()) + list(in_items.values()):
-            v.sort(key=lambda x: (x["date"], x["amount"]))
-        # Per merchant (all time, in and out): how many transactions, and in which categories, so "Merchant" says what
-        # it would change (a merchant's category applies to money in and out alike).
-        merchants: dict[str, Counter] = {}
-        for t in a.txns:
-            if t.flow != "excluded" or t.category_source in ("yours", "txn"):
-                merchants.setdefault(t.merchant, Counter())[t.category] += 1
+        items, in_items = charge_items(a, ms)
+        merchants = merchant_counts(a)
         slug = category_slug
         cats = [dict(name=c, total=v, items=items.get(c, []), slug=slug(c), per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
                      months=sum(1 for f in fl if f.by_category.get(c)),
@@ -364,8 +342,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
                                opened=request.args.get("open"), categories=category_choices(a), merchants=merchants,
                                title=analytics.title,
-                               sources=dict(txn="set on this charge", yours="set for the merchant", sheet="spending log",
-                                            learned="learned", rule="rule", none="none"),
+                               sources=SOURCES,
                                income=[dict(name=c, total=v, items=in_items.get(c, []), slug=slug(c),
                                             share=round(v * 100 / tot["income"], 1) if tot["income"] > 0 else 0,
                                             meter=charts.meter(max(v, 0), max(tot["income"], 1), css="s-in", label=f"{c}: {charts.money(v)}"))
@@ -922,6 +899,46 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
 
 UNUSUAL_MIN = 5000  # Trends: spending in a category that's usually $0 is flagged from $50.00
+
+
+SOURCES = dict(txn="set on this charge", yours="set for the merchant", sheet="spending log", learned="learned",
+               rule="rule", none="none")
+
+
+def charge_items(a, months: list[str]) -> tuple[dict[str, list], dict[str, list]]:
+    """What makes up each category's total in these months, for spending and for money in: statement transactions, or
+    spending-log rows in months in progress. Each item: dict(txn= or row=, date, amount)."""
+    out: dict[str, list] = {}
+    into: dict[str, list] = {}
+    for t in a.txns:
+        if t.month in months and not a.flows[t.month].provisional:
+            if t.flow in ("spending", "refund"):
+                out.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
+            elif t.flow == "income":
+                into.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
+    for m in (m for m in months if a.flows[m].provisional):
+        for s in a.provisional_rows.get(m, []):
+            cat = a.categorizer.canonical(s.category)
+            if analytics.not_spending(cat):
+                continue
+            item = dict(row=s, date=s.entry_date, amount=s.amount_cents)
+            if s.amount_cents < 0 or "refund" in cat.lower():
+                out.setdefault(cat, []).append(item)
+            else:
+                into.setdefault(cat, []).append(item)
+    for v in list(out.values()) + list(into.values()):
+        v.sort(key=lambda x: (x["date"], x["amount"]))
+    return out, into
+
+
+def merchant_counts(a) -> dict[str, Counter]:
+    """Per merchant (all time, in and out): how many transactions in which categories, so "Merchant (n)" says what it
+    would change (a merchant's category applies to money in and out alike)."""
+    merchants: dict[str, Counter] = {}
+    for t in a.txns:
+        if t.flow != "excluded" or t.category_source in ("yours", "txn"):
+            merchants.setdefault(t.merchant, Counter())[t.category] += 1
+    return merchants
 
 
 def category_slug(name: str) -> str:

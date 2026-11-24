@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Cash flow{% if month %} {{ month }}{% endif %} &middot; Checksum{% endblock %}
 {% block main %}
+{% from "_charges.html" import charges with context %}
 <div class="page-head"><div><p class="eyebrow">Money in, money out</p><h1>Cash flow{% if month %} <span class="muted-h">{{ month }}</span>{% endif %}</h1></div>
 {% if not empty %}
 <form class="inline-filter" method="get" action="{{ url_for('cashflow') }}">
@@ -30,7 +31,7 @@
   <p class="legend"><span class="key s-in"></span>Money in <span class="key s-out"></span>Spending <span class="key s-net line"></span>Saved (money in &minus; spending)
     {% if any_partial %}<span class="muted">&middot; * partial month (statements don't cover all of it)</span>{% endif %}
     {% if a.provisional_rows %}<span class="muted">&middot; (log): no statements yet, from your spending log</span>{% endif %}</p>
-  <details><summary>Numbers</summary>
+  <details><summary>Show as a table: money in, spending and saved for each month</summary>
     <table><thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Spending</th><th class="num">Saved</th><th class="num">Into savings</th><th>Note</th></tr></thead>
     <tbody>{% for m in shown | reverse %}{% set x = a.flows[m] %}<tr><td><a href="{{ url_for('cashflow', month=m) }}">{{ m }}</a></td>
       <td class="num in">{{ x.income | money }}</td><td class="num out">{{ x.spending | money }}</td><td class="num">{{ x.net | flow }}</td><td class="num muted">{{ x.to_savings | flow }}</td>
@@ -43,17 +44,24 @@
    <a href="{{ url_for('accounts') }}">savings accounts</a> (or categorized as savings or investment); the rest is the
    change in your everyday accounts, negative when savings transfers were bigger than the surplus.</p>
 
-<h2>Where {{ month }}'s money went</h2>
-<table class="cats">
-  <thead><tr><th>Category</th><th class="share">Share</th><th class="num">Spent</th><th class="num">Typical</th></tr></thead>
-  <tbody>
+<h2 id="categories">Where {{ month }}'s money went</h2>
+<datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+{% if cats %}
+<p class="muted">Click a category to see its charges. If one is in the wrong category, type the right one and choose
+   <strong>This one</strong> (just that charge) or <strong>Merchant (n)</strong> (all n transactions from the merchant,
+   and future ones).</p>
+<div class="ycats">
+  <div class="ycat-head cf-head" aria-hidden="true"><span>Category</span><span>Share</span><span class="num">Spent</span><span class="num">Typical</span></div>
   {% for c in cats %}
-    <tr><td>{{ c.name }}</td><td class="share">{{ c.meter }}</td>
-        <td class="num">{{ c.spent | money }}</td>
-        <td class="num muted">{% if c.typical is not none %}{{ c.typical | money }}{% else %}&mdash;{% endif %}</td></tr>
-  {% else %}<tr><td colspan="4" class="muted">No spending this month.</td></tr>{% endfor %}
-  </tbody>
-</table>
+  <details class="ycat cf-cat" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}>
+    <summary><span class="name">{{ c.name }}</span><span class="share">{{ c.meter }}</span>
+      <span class="num">{{ c.spent | money }}</span>
+      <span class="num muted">{% if c.typical is not none %}{{ c.typical | money }}{% else %}&mdash;{% endif %}</span></summary>
+    {{ charges(c["items"], 0 - c.spent, url_for('cashflow', month=month, open=c.name) ~ "#cat-" ~ c.slug) }}
+  </details>
+  {% endfor %}
+</div>
+{% else %}<p class="muted">No spending this month.</p>{% endif %}
 <p class="muted">{{ (f.coverage * 100) | round | int }}% of this month's spending has a category. "Typical" is the median of
    earlier months that are at least 70% categorized.</p>
 
@@ -62,7 +70,6 @@
 <p class="muted">Biggest uncategorized spending in the last 3 months. A category you choose applies to every past and
    future charge from that merchant. <strong>Not spending</strong> leaves a merchant out (money moved to savings or another account you own).
    To categorize a single charge, or to merge duplicate labels, use <a href="{{ url_for('categories_page') }}">Categories</a>.</p>
-<datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
 <div class="assign">
 {% for merchant, total in uncategorized %}
   <form class="assign-row" method="post" action="{{ url_for('merchant_category') }}">
