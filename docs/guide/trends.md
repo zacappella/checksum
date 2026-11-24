@@ -15,6 +15,12 @@ Changes above 20% are highlighted.
   month's coverage; months below 70% are marked. Categorizing merchants on [Cash flow](cash-flow.md) or charges on [Categories](categories.md) brings older months
   in.
 - A typical based on fewer than three months is marked *tentative* (†).
+- When there's nothing to compare with, the change column says why:
+    - **Unusual** (the row is highlighted): $50 or more this month in a category whose typical month is $0, such as
+      a one-off purchase or a category you rarely use. Worth a look: it's either expected or miscategorized.
+    - **New**: the same, under $50.
+    - **No history**: not enough well-categorized earlier months to work out a typical month.
+- Click a category to open its charges on the [Year](year.md) page, where you can fix any in the wrong category.
 - A month with no statements yet is shown from your **spending log** (its pill says *from your log*). It's compared
   with typical like any month, but never counts toward typical itself, and neither do months with no spending at all.
 

@@ -224,6 +224,21 @@ class TestPages(PagesBase):
         self.assertIn("Fibernet-internet Svcs", html)  # recurring
         self.assertIn('class="chip up">price up', html)
         self.assertIn('class="spark"', html)
+        # The $99 annual fee (Fees, by rule) is in a category that's usually $0: flagged, and linked to its charges.
+        fees = html.split('title="See the charges">Fees</a>')[0].rsplit("<tr", 1)[1]
+        self.assertIn('class="flag"', fees)
+        self.assertIn('href="/year?year=2026&amp;open=Fees#cat-fees"', fees)
+        self.assertIn('class="chip warn"', html.split('title="See the charges">Fees</a>')[1].split("</tr>")[0])
+
+    def test_trends_small_new_spending_and_no_history(self):
+        with Store(self.db) as st:
+            sid = st.conn.execute("SELECT id FROM statements ORDER BY period_end DESC LIMIT 1").fetchone()["id"]
+            acct = st.conn.execute("SELECT account_id FROM statements WHERE id=?", (sid,)).fetchone()[0]
+            st.conn.execute("INSERT INTO bank_txns (account_id, statement_id, posted, amount_cents, description, row_hash) "
+                            "VALUES (?,?,?,?,?,?)", (acct, sid, "2026-10-22", -1200, "PETCO 77", "petco"))
+            st.conn.commit()
+        row = self.get("/trends")[1].split('title="See the charges">Pets</a>')[1].split("</tr>")[0]
+        self.assertIn(">New</span>", row)  # under $50: noted, not highlighted
 
     def test_insights_decisions_and_whatif(self):
         code, html = self.get("/insights")

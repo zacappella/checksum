@@ -349,7 +349,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         for t in a.txns:
             if t.flow != "excluded" or t.category_source in ("yours", "txn"):
                 merchants.setdefault(t.merchant, Counter())[t.category] += 1
-        slug = lambda c: re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-") or "x"
+        slug = category_slug
         cats = [dict(name=c, total=v, items=items.get(c, []), slug=slug(c), per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
                      months=sum(1 for f in fl if f.by_category.get(c)),
                      meter=charts.meter(max(v, 0), max(tot["spending"], 1),
@@ -485,8 +485,15 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             typical, n = a.typical(cat, current)
             this = vals[-1]
             change = None if not typical else round((this - typical) * 100 / typical)
-            rows.append(dict(name=cat, vals=vals, this=this, typical=typical, n=n, change=change,
-                             spark=charts.spark(vals, css="s-out" if change and change > 20 else "s-accent",
+            # Nothing to compare with: usually nothing in this category (new spending, worth a look) or no history.
+            status = None
+            if this > 0 and typical == 0:
+                status = "new" if this >= UNUSUAL_MIN else "new-small"
+            elif this > 0 and typical is None:
+                status = "no-history"
+            rows.append(dict(name=cat, vals=vals, this=this, typical=typical, n=n, change=change, status=status,
+                             year=current[:4], slug=category_slug(cat),
+                             spark=charts.spark(vals, css="s-out" if (change and change > 20) or status == "new" else "s-accent",
                                                 label=f"{cat}: " + ", ".join(f"{month_label(m, shown)} {charts.money(v)}" for m, v in zip(shown, vals)))))
         rows.sort(key=lambda r: -max(r["this"], r["typical"] or 0))
         last3 = set(a.months[-3:])
@@ -504,7 +511,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                top_merchants=top_merchants, provisional=a.flows[current].provisional,
                                coverage=coverage, recurring=a.recurring, title=analytics.title, as_of=a.as_of,
                                logged={f"{t['year']:04d}-{t['month']:02d}" for t in store().sheet_tabs()},
-                               baseline_ok=analytics.COVERAGE_FOR_BASELINE)
+                               baseline_ok=analytics.COVERAGE_FOR_BASELINE, unusual_min=UNUSUAL_MIN)
 
     @app.get("/insights")
     def insights_page():
@@ -913,6 +920,13 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     return app
 
+
+UNUSUAL_MIN = 5000  # Trends: spending in a category that's usually $0 is flagged from $50.00
+
+
+def category_slug(name: str) -> str:
+    """The anchor of a category on the Year page."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "x"
 
 # The access token and session key are kept in the private data folder (readable only by you), so restarting the
 # server, or --reload restarting it on a code change, keeps the same URL and an open tab stays signed in.
