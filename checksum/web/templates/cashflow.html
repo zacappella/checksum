@@ -19,7 +19,7 @@
   <div class="t-save"><strong>{{ f.to_savings | flow }}</strong><span>{% if f.to_savings >= 0 %}moved into savings{% else %}taken out of savings{% endif %}; everyday accounts {{ f.everyday | flow }}</span></div>
 </div>
 {% if f.provisional %}<p class="banner info" role="status"><strong>In progress.</strong> No statements cover {{ month }} yet
-  (they run to {{ a.covered_until }}), so these figures come from your spending log ({{ log_count }} entries). They
+  (statements for all your regularly used accounts run to {{ a.covered_until }}), so these figures come from your spending log ({{ log_count }} entries). They
   switch to statement data automatically once the month's statements are imported.</p>{% endif %}
 {% if f.partial %}<p class="banner warn"><strong>Partial month.</strong> Statements don't cover all of {{ month }} for:
   {{ f.partial | join(", ") }}. Totals may be low.</p>{% endif %}

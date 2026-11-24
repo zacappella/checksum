@@ -26,7 +26,7 @@ accounts.</p>
 </form>
 
 {% if r.in_progress %}<div class="banner info" role="status"><strong>In progress: waiting for statements.</strong>
-  Your statements run to {{ covered_until }}, so the {{ r.waiting | length }} spending-log row(s) dated after that aren't
+  Statements for all your regularly used accounts run to {{ covered_until }}, so the {{ r.waiting | length }} spending-log row(s) dated after that aren't
   findings yet. They'll be checked once {{ month }}'s statements are imported.</div>{% endif %}
 {% set matched = r.matches | rejectattr("kind", "equalto", "amount_differs") | list %}
 <div class="stats">
@@ -91,7 +91,7 @@ accounts.</p>
 {% if r.waiting %}
 <details{{ " open" if r.in_progress and not r.findings }}>
   <summary>Waiting for statements ({{ r.waiting | length }})</summary>
-  <p class="muted">Spending-log rows dated after your latest statement ({{ covered_until }}). Not findings until the
+  <p class="muted">Spending-log rows dated after {{ covered_until }}, the date statements for all your regularly used accounts reach. Not findings until the
      statements that cover them are imported.</p>
   <table class="txns">
     <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Amount</th></tr></thead>

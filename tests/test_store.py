@@ -196,6 +196,29 @@ class TestContinuity(Base):
         self.assertTrue(any("next statement's opening" in x for x in w), w)
 
 
+class TestCoveredUntil(Base):
+    def test_every_regularly_used_account_must_be_covered(self):
+        self.assertIsNone(self.store.statements_cover_until())
+        self.store.import_statement(self.acct.id, JAN)
+        self.store.import_statement(self.acct.id, FEB)
+        self.assertEqual(self.store.statements_cover_until(), date(2026, 2, 28))
+        # A partner's account whose statement runs further doesn't count as covering the others.
+        other = self.store.create_account("Partner checking", "Test Bank", "bank", "partner", "0002")
+        self.store.import_statement(other.id, stmt(date(2026, 2, 10), date(2026, 3, 9), 50000,
+                                                   [(date(2026, 2, 12), -9000, "MARKET")], sha="pc"))
+        self.assertEqual(self.store.statements_cover_until(), date(2026, 2, 28))
+        # A rarely used card (under $50 a month going out) behind the others doesn't hold them back.
+        card = self.store.create_account("Spare card", "Test Bank", "card", "me")
+        self.store.import_statement(card.id, stmt(date(2025, 11, 17), date(2026, 1, 16), 0,
+                                                  [(date(2025, 12, 1), -900, "SNACK")], kind=AccountKind.CARD, sha="sc"))
+        self.assertEqual(self.store.statements_cover_until(), date(2026, 2, 28))
+
+    def test_only_quiet_accounts_fall_back_to_the_latest(self):
+        quiet = stmt(date(2026, 1, 1), date(2026, 1, 31), 100000, [(date(2026, 1, 2), 500, "INTEREST")], sha="q")
+        self.store.import_statement(self.acct.id, quiet)
+        self.assertEqual(self.store.statements_cover_until(), date(2026, 1, 31))
+
+
 class TestSheetTables(Base):
     def entry(self, row, vendor="V", cents=-100):
         return SheetEntry(row, date(2026, 1, 5), cents, vendor, "Food", None, ("5", "1.00"), f"h{row}")

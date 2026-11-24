@@ -35,7 +35,10 @@ All synced spending-log months are matched together against the transactions aro
 5. Leftovers become findings: *in the sheet, not in any statement* (per sheet month) and *in a statement, not in the
    sheet* (per posting month, only for months with a synced tab).
 
-**Months in progress.** `covered_until` is the latest `period_end` of any imported statement. A month ending after it is
+**Months in progress.** `covered_until` is the earliest of the latest `period_end` of each *regularly used* account:
+one with on average at least $50 a month going out (the sum of its negative transactions over the days its statements
+span). Rarely used accounts, which may skip statements, don't hold it back; with no regularly used account it's the
+latest `period_end` of any statement. A month ending after it is
 *in progress*; an unmatched sheet row dated after it (a Monthly row: in a month ending after it) goes to the month's
 *waiting* list instead of becoming a finding.
 

@@ -252,7 +252,7 @@ class TestInProgressPages(Base):
         code, html = self.page(month="2026-04")
         self.assertEqual(code, 200)
         self.assertIn("In progress: waiting for statements.", html)
-        self.assertIn("Your statements run to 2026-03-31", html)
+        self.assertIn("regularly used accounts run to 2026-03-31", html)
         self.assertIn("Waiting for statements (4)", html)
         self.assertIn("Nothing to review until 2026-04&#39;s statements are imported.", html)
         home = self.client.get("/").get_data(as_text=True)

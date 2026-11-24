@@ -47,11 +47,16 @@ other page. With no spending log at all, Reconcile just explains what it needs.
 ## Months in progress { #in-progress }
 
 The current month never has statements yet, so checking it would turn every spreadsheet row into an "only in the sheet"
-finding. Instead, a month that ends after the latest date any imported statement covers is **in progress**:
+finding. Instead, a month is **in progress** when it ends after the date that statements for *all* your regularly
+used accounts have reached. That's the earliest of their latest statements, since a spreadsheet row could belong to
+any of them. (One account's statement running further, say a partner's account that closes mid-month, doesn't make
+the others' rows checkable. A card you rarely use, under $50 a month on average, which may skip statements, doesn't
+hold the date back.) In a month in progress:
 
 - spreadsheet rows dated after that date (and *Monthly* rows in that month) are **waiting for statements**, listed in
   their own collapsed section, and aren't findings: they don't count on the Overview either;
-- rows on dates the statements do cover are still checked as usual (useful when a card statement ends mid-month);
+- rows that match a transaction in any statement are matched as usual (so an account whose statement runs further
+  already gets its rows matched), and unmatched rows on or before that date are findings as usual;
 - once the month's statements are imported, the rows are matched like any other month. Nothing is stored in between,
   so there's nothing to switch over.
 

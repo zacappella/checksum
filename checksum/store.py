@@ -599,9 +599,26 @@ class Store:
         return sheet, bank, months
 
     def statements_cover_until(self) -> date | None:
-        """The latest date any imported statement covers; later months have no statements yet ("in progress")."""
-        r = self.conn.execute("SELECT MAX(period_end) AS d FROM statements").fetchone()
-        return date.fromisoformat(r["d"]) if r and r["d"] else None
+        """The date up to which statements cover every regularly used account: the earliest of their latest statement
+        ends. Later dates are "in progress" (spending-log rows there wait instead of becoming findings), since a row
+        could belong to an account whose statement hasn't arrived. Accounts with on average less than $50 a month
+        going out (a card you rarely use, which may not get a statement every month) don't hold it back; without
+        any regularly used account, it's the latest statement end."""
+        from .analytics import PARTIAL_MIN_MONTHLY
+
+        rows = self.conn.execute(
+            """SELECT s.account_id, MIN(s.period_start) AS first, MAX(s.period_end) AS last,
+                      (SELECT COALESCE(-SUM(t.amount_cents), 0) FROM bank_txns t
+                        WHERE t.account_id = s.account_id AND t.amount_cents < 0) AS out_cents
+               FROM statements s GROUP BY s.account_id""").fetchall()
+        if not rows:
+            return None
+        ends = []
+        for r in rows:
+            days = (date.fromisoformat(r["last"]) - date.fromisoformat(r["first"])).days + 1
+            if r["out_cents"] * 30 / max(days, 30) >= PARTIAL_MIN_MONTHLY:
+                ends.append(date.fromisoformat(r["last"]))
+        return min(ends) if ends else max(date.fromisoformat(r["last"]) for r in rows)
 
     def recon_decisions(self) -> dict[str, sqlite3.Row]:
         return {r["fingerprint"]: r for r in self.conn.execute("SELECT * FROM recon_reviews")}
