@@ -41,7 +41,7 @@ from ..paths import data_dir, ensure_private_dir
 from ..paths import db_path as default_db_path
 from ..reconcile import reconcile
 from ..sheets import SourceError, build_source, sync_sheet
-from ..store import (ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError,
+from ..store import (BUCKET_COLORS, ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError,
                      suggest_account)
 from . import charts
 from .analysis import Analysis, analyze_pdf_file
@@ -329,6 +329,24 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                             line=("Saved", "s-net", [a.flows[m].net for m in shown]),
                             marks={k for k, m in enumerate(shown) if a.flows[m].partial}, highlight=hl,
                             title=f"Money in, spending and saved by month{', ' + year if view == 'year' else ''}")
+        # Buckets: each category's bucket (by normalized label), its color, and the spending split between them.
+        from ..categories import label_key
+
+        bks = {b["id"]: b for b in store().buckets()}
+        assigned = store().category_buckets()
+        def bucket_of(category):
+            return bks.get(assigned.get(label_key(category or "")))
+        split = Counter()
+        for c in cats:
+            b = bucket_of(c["name"])
+            split[b["id"] if b else None] += c["total"]
+        bucket_split = [dict(bucket=bks[k] if k else None, total=v,
+                             share=round(v * 100 / tot["spending"]) if tot["spending"] > 0 else 0)
+                        for k, v in sorted(split.items(), key=lambda kv: (kv[0] is None, -kv[1])) if v]
+        ctx_buckets = dict(bucket_of=bucket_of, bucket_split=bucket_split, any_buckets=bool(assigned),
+                           bucket_bar=charts.stack([(x["total"], f"bk-{x['bucket']['color']}" if x["bucket"] else "bk-none",
+                                                     f"{x['bucket']['name'] if x['bucket'] else 'No bucket'}: {charts.money(x['total'])}")
+                                                    for x in bucket_split], label="Spending by bucket"))
         ctx = dict(empty=False, a=a, view=view, year=year, years=years, month=month, ms=ms, n=n, tot=tot, place=place,
                    prev=prev, nxt=nxt, switch=switch, heading=heading, cats=cats, money_in=money_in, chart=chart,
                    shown=shown, saved_rate=round(tot["net"] * 100 / tot["income"], 1) if tot["income"] > 0 else None,
@@ -339,6 +357,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                    any_partial=any(a.flows[m].partial for m in shown), categories=category_choices(a),
                    opened=args.get("open"), merchants=merchant_counts(a), sources=SOURCES, title=analytics.title,
                    month_name=month_name, month_options=[(y, [m for m in reversed(a.months) if m[:4] == y]) for y in years])
+        ctx.update(ctx_buckets)
         if view == "month":
             f = a.flows[month]
             month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
@@ -406,11 +425,84 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             by_merchant[t.merchant] += 1
         ruled = sorted((t for t in counted if t.category_source == "rule"), key=lambda t: t.amount_cents)
         yours = sorted((t for t in a.txns if t.category_source == "txn"), key=lambda t: t.posted, reverse=True)
+        from ..categories import label_key
+
+        bks = store().buckets()
+        assigned = store().category_buckets()
+        bucket_totals, bucket_counts = Counter(), Counter()
+        # Every category, for the per-bucket multi-select (a category is in one bucket at most).
+        choices = []
+        for name in sorted([r["name"] for r in rows] + idle, key=str.lower):
+            choices.append(dict(name=name, bucket=assigned.get(label_key(name))))
+        members: dict[int, list[str]] = {}
+        for ch in choices:
+            if ch["bucket"]:
+                members.setdefault(ch["bucket"], []).append(ch["name"])
+        for r in rows:
+            r["bucket"] = assigned.get(label_key(r["name"]))
+            bucket_totals[r["bucket"]] += r["spent"]
+            bucket_counts[r["bucket"]] += 1
         return render_template("categories.html", rows=rows, idle=idle, suggestions=suggestions, merges=store().category_merges(),
+                               buckets=bks, bucket_totals=bucket_totals, bucket_counts=bucket_counts, colors=BUCKET_COLORS,
+                               choices=choices, members=members, bucket_names={b["id"]: b["name"] for b in bks},
+                               choose=request.args.get("choose", type=int), tick_free=request.args.get("tick") == "free",
                                merchant_merges=store().merchant_merges(), title=analytics.title,
                                unc=unc[:25], unc_total=-sum(t.amount_cents for t in unc), unc_count=len(unc),
                                repeat_merchants=by_merchant, ruled=ruled, ruled_total=-sum(t.amount_cents for t in ruled),
                                yours=yours, categories=category_choices(a), months=len(recent))
+
+    @app.post("/categories/buckets")
+    def category_buckets_save():
+        """The bucket chosen for each category in the Your categories table ("" = no bucket)."""
+        st = store()
+        try:
+            for key, value in request.form.items():
+                if key.startswith("b:"):
+                    st.set_category_bucket(key[2:], int(value) if value else None)
+        except (ValueError, StoreError) as e:
+            return error_page(str(e) if isinstance(e, StoreError) else "Unknown bucket.", 400)
+        return redirect(url_for("categories_page") + "#buckets")
+
+    @app.post("/buckets/<int:bucket_id>/categories")
+    def bucket_categories(bucket_id: int):
+        """The ticked categories go into this bucket (out of any other); unticked ones that were in it leave it."""
+        from ..categories import label_key
+
+        st = store()
+        if bucket_id not in {b["id"] for b in st.buckets()}:
+            abort(404, "Unknown bucket.")
+        ticked = {label_key(c) for c in request.form.getlist("cat")}
+        assigned = st.category_buckets()
+        try:
+            for name in request.form.getlist("all"):
+                key = label_key(name)
+                if key in ticked:
+                    if assigned.get(key) != bucket_id:
+                        st.set_category_bucket(name, bucket_id)
+                elif assigned.get(key) == bucket_id:
+                    st.set_category_bucket(name, None)
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("categories_page") + "#buckets")
+
+    @app.post("/buckets/add")
+    def bucket_add():
+        try:
+            store().add_bucket(request.form.get("name", ""), request.form.get("color", ""))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("categories_page") + "#buckets")
+
+    @app.post("/buckets/<int:bucket_id>/edit")
+    def bucket_edit(bucket_id: int):
+        try:
+            if request.form.get("action") == "delete":
+                store().delete_bucket(bucket_id)
+            else:
+                store().update_bucket(bucket_id, name=request.form.get("name", ""), color=request.form.get("color", ""))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("categories_page") + "#buckets")
 
     @app.post("/categories/merge")
     def category_merge():

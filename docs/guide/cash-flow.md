@@ -44,7 +44,7 @@ Which accounts are savings accounts, and what else counts as moved into savings:
 Both views have the same layout, so a month and a year read the same way:
 
 1. **Tiles**: money in, spending (in the year view, with the monthly average), saved (with its share of money in) or
-   overspent, and how much of it moved into savings.
+   overspent, and how much of it moved into savings. Click *money in* or *spending* to jump to its categories.
 2. **The chart**: money in, spending and money moved into savings as bars, with what was saved as a line; hover for
    exact values. The month view shows the 12 months up to the chosen one, highlighted; the year view shows that
    year's months, with the table of figures (and a total row) right under it. In the month view the same table is
@@ -54,7 +54,9 @@ Both views have the same layout, so a month and a year read the same way:
 3. **Where the money went**: spending by category and its share. The month view adds the **typical** amount (the
    median of earlier months that are well categorized); the year view adds the total divided by the number of
    months, and how many months the category appears in. Refunds reduce their category, so a category can be slightly
-   negative.
+   negative. Once categories are in [buckets](categories.md#buckets), a bar above the list shows how the spending
+   splits between them (Essential, Non-essential, ...), and each category, its charges and the month's largest
+   transactions are marked with their bucket's color.
 4. **Money in by category**: salary, refunds to a bank account, reimbursements and so on.
 
 Every category in 3 and 4 opens to the charges behind it ([below](#charges)).

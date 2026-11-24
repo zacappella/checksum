@@ -240,6 +240,27 @@ def _v9_merchant_keys(conn: sqlite3.Connection) -> None:
 
 
 MIGRATIONS.append(_v9_merchant_keys)  # v9: a data migration, so it's code rather than SQL
+MIGRATIONS.append("""
+-- Buckets group categories (Essential, Non-essential, and any you add), each with a color used on Cash flow.
+CREATE TABLE IF NOT EXISTS buckets (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  color TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+INSERT OR IGNORE INTO buckets (name, color, position, created_at) VALUES ('Essential', 'blue', 1, datetime('now')),
+                                                               ('Non-essential', 'amber', 2, datetime('now'));
+-- Which bucket a category is in, keyed by the category's normalized label (so every spelling follows it).
+CREATE TABLE IF NOT EXISTS category_buckets (
+  label_key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  bucket_id INTEGER NOT NULL REFERENCES buckets(id) ON DELETE CASCADE,
+  set_at TEXT NOT NULL
+);
+""")  # v10
+
+BUCKET_COLORS = ("blue", "amber", "teal", "violet", "rose", "green", "slate")
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
 
@@ -675,6 +696,68 @@ class Store:
             if r["target"]:
                 labels[r["target"]] += 0  # a target you typed is a category even before anything uses it
         return Categorizer(labels, merges, tuple(getattr(rules, "category_rules", ()) or ()), chosen=frozenset(chosen))
+
+    # ---- buckets ----
+
+    def buckets(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM buckets ORDER BY position, id"))
+
+    def add_bucket(self, name: str, color: str) -> None:
+        name = (name or "").strip()
+        if not name or len(name) > 30:
+            raise StoreError("Bucket names are 1 to 30 characters.")
+        if color not in BUCKET_COLORS:
+            raise StoreError("Unknown color.")
+        pos = self.conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM buckets").fetchone()[0]
+        try:
+            with self.conn:
+                self.conn.execute("INSERT INTO buckets (name, color, position, created_at) VALUES (?,?,?,?)",
+                                  (name, color, pos, _now()))
+        except sqlite3.IntegrityError:
+            raise StoreError(f"There's already a bucket named {name!r}.")
+
+    def update_bucket(self, bucket_id: int, *, name: str | None = None, color: str | None = None) -> None:
+        cur = self.conn.execute("SELECT * FROM buckets WHERE id=?", (bucket_id,)).fetchone()
+        if cur is None:
+            raise StoreError("Unknown bucket.")
+        name = cur["name"] if name is None else name.strip()
+        color = cur["color"] if color is None else color
+        if not name or len(name) > 30:
+            raise StoreError("Bucket names are 1 to 30 characters.")
+        if color not in BUCKET_COLORS:
+            raise StoreError("Unknown color.")
+        try:
+            with self.conn:
+                self.conn.execute("UPDATE buckets SET name=?, color=? WHERE id=?", (name, color, bucket_id))
+        except sqlite3.IntegrityError:
+            raise StoreError(f"There's already a bucket named {name!r}.")
+
+    def delete_bucket(self, bucket_id: int) -> None:
+        """Its categories go back to no bucket."""
+        with self.conn:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            self.conn.execute("DELETE FROM category_buckets WHERE bucket_id=?", (bucket_id,))
+            self.conn.execute("DELETE FROM buckets WHERE id=?", (bucket_id,))
+
+    def category_buckets(self) -> dict[str, int]:
+        """Normalized category label -> bucket id."""
+        return {r["label_key"]: r["bucket_id"] for r in self.conn.execute("SELECT * FROM category_buckets")}
+
+    def set_category_bucket(self, category: str, bucket_id: int | None) -> None:
+        from .categories import label_key
+
+        key = label_key(category or "")
+        if not key or len(category) > 60:
+            raise StoreError("Unknown category.")
+        with self.conn:
+            if bucket_id is None:
+                self.conn.execute("DELETE FROM category_buckets WHERE label_key=?", (key,))
+                return
+            if self.conn.execute("SELECT 1 FROM buckets WHERE id=?", (bucket_id,)).fetchone() is None:
+                raise StoreError("Unknown bucket.")
+            self.conn.execute("""INSERT INTO category_buckets (label_key, label, bucket_id, set_at) VALUES (?,?,?,?)
+                                 ON CONFLICT (label_key) DO UPDATE SET label=excluded.label, bucket_id=excluded.bucket_id,
+                                 set_at=excluded.set_at""", (key, category.strip(), bucket_id, _now()))
 
     def category_merges(self) -> list[sqlite3.Row]:
         return list(self.conn.execute("SELECT * FROM category_merges ORDER BY label COLLATE NOCASE"))

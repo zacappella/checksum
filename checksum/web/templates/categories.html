@@ -77,14 +77,103 @@
 <p class="banner ok"><strong>Everything has a category.</strong></p>
 {% endif %}
 
+<h2 id="buckets">Buckets</h2>
+<p class="muted">Buckets group your categories, for example into what you need and what you could cut back on. Cash flow
+   shows how the spending splits between them, and marks each category and charge with its bucket's color. Put each
+   category in a bucket in the table below.</p>
+<div class="bucket-grid">
+  {% for b in buckets %}
+  <div class="bucket bk-{{ b.color }}">
+    <div class="bucket-head"><span class="swatch" aria-hidden="true"></span><strong>{{ b.name }}</strong></div>
+    <div class="bucket-amount">{{ bucket_totals.get(b.id, 0) | money }}</div>
+    <div class="muted small">{{ (members.get(b.id) or []) | length }} categor{{ "y" if (members.get(b.id) or []) | length == 1 else "ies" }} &middot; spent in the last {{ months }} month(s)</div>
+    {% if members.get(b.id) %}<div class="bucket-members">{% for m in members[b.id] %}<span class="chip">{{ m }}</span>{% endfor %}</div>{% endif %}
+    <a class="bucket-choose" href="{{ url_for('categories_page', choose=b.id) }}#choose-{{ b.id }}">Choose categories</a>
+    <details class="bucket-edit"><summary>Edit</summary>
+      <form method="post" action="{{ url_for('bucket_edit', bucket_id=b.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input name="name" value="{{ b.name }}" required maxlength="30" aria-label="Bucket name">
+        <select name="color" aria-label="Color">{% for c in colors %}<option{{ " selected" if c == b.color }}>{{ c }}</option>{% endfor %}</select>
+        <span class="buttons"><button type="submit" name="action" value="save" class="secondary">Save</button>
+        <button type="submit" name="action" value="delete" class="secondary" formnovalidate>Delete</button></span>
+      </form>
+      <p class="muted small">Deleting a bucket leaves its categories without one.</p>
+    </details>
+  </div>
+  {% endfor %}
+  <div class="bucket bk-none">
+    <div class="bucket-head"><span class="swatch" aria-hidden="true"></span><strong>No bucket</strong></div>
+    <div class="bucket-amount">{{ bucket_totals.get(None, 0) | money }}</div>
+    <div class="muted small">{{ bucket_counts.get(None, 0) }} categor{{ "y" if bucket_counts.get(None, 0) == 1 else "ies" }}</div>
+  </div>
+  <form class="bucket bucket-add" method="post" action="{{ url_for('bucket_add') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <strong>New bucket</strong>
+    <input name="name" required maxlength="30" placeholder="e.g. Savings goals" aria-label="New bucket name">
+    <select name="color" aria-label="Color">{% for c in colors %}<option{{ " selected" if loop.index == (buckets | length) % (colors | length) + 1 }}>{{ c }}</option>{% endfor %}</select>
+    <button type="submit" class="secondary">Add</button>
+  </form>
+</div>
+
+{% for b in buckets %}
+<details class="chooser bk-{{ b.color }}" id="choose-{{ b.id }}"{{ " open" if choose == b.id }}>
+  <summary><span class="swatch" aria-hidden="true"></span> Choose the categories in <strong>{{ b.name }}</strong>
+    <span class="muted">({{ (members.get(b.id) or []) | length }})</span></summary>
+  <form method="post" action="{{ url_for('bucket_categories', bucket_id=b.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% set free = choices | rejectattr("bucket") | list %}
+    {% set ticking = tick_free and choose == b.id %}
+    <p class="muted small">Tick every category that belongs in {{ b.name }}. A category is in one bucket at most:
+       ticking one from another bucket moves it here, unticking one leaves it without a bucket.</p>
+    {% macro item(ch, checked, new=false) %}<label class="check{{ ' new' if new }}">
+        <input type="hidden" name="all" value="{{ ch.name }}">
+        <input type="checkbox" name="cat" value="{{ ch.name }}"{{ " checked" if checked }}>
+        <span>{{ ch.name }}</span></label>{% endmacro %}
+    {% set mine = choices | selectattr("bucket", "equalto", b.id) | list %}
+    <div class="check-group">
+      <h4><span class="swatch" aria-hidden="true"></span>In {{ b.name }} <span class="muted">{{ mine | length }}</span></h4>
+      {% if mine %}<div class="check-grid">{% for ch in mine %}{{ item(ch, true) }}{% endfor %}</div>
+      {% else %}<p class="muted small">None yet.</p>{% endif %}
+    </div>
+    {% if free %}
+    <div class="check-group bk-none">
+      <h4><span class="swatch" aria-hidden="true"></span>Without a bucket <span class="muted">{{ free | length }}</span>
+        {% if ticking %}<span class="note">Ticked for {{ b.name }}, not saved yet: untick any that don't belong, then save.
+          <a href="{{ url_for('categories_page', choose=b.id) }}#choose-{{ b.id }}">Undo</a></span>
+        {% else %}<a class="button secondary small-btn" href="{{ url_for('categories_page', choose=b.id, tick='free') }}#choose-{{ b.id }}">Select all {{ free | length }}</a>{% endif %}</h4>
+      <div class="check-grid">{% for ch in free %}{{ item(ch, ticking, ticking) }}{% endfor %}</div>
+    </div>
+    {% endif %}
+    {% for other in buckets if other.id != b.id %}{% set theirs = choices | selectattr("bucket", "equalto", other.id) | list %}{% if theirs %}
+    <div class="check-group bk-{{ other.color }} other">
+      <h4><span class="swatch" aria-hidden="true"></span>In {{ other.name }} <span class="muted">{{ theirs | length }}</span>
+        <span class="muted small">tick to move to {{ b.name }}</span></h4>
+      <div class="check-grid">{% for ch in theirs %}{{ item(ch, false) }}{% endfor %}</div>
+    </div>
+    {% endif %}{% endfor %}
+    <p class="buttons"><button type="submit">Save {{ b.name }}</button></p>
+  </form>
+</details>
+{% endfor %}
+
 <h2>Your categories</h2>
 <p class="muted">Spending in the last {{ months }} month(s), net of refunds. <em>Also</em> lists the other spellings and
-   merged labels counted under each.</p>
+   merged labels counted under each. Choose a bucket for each category and click <strong>Save buckets</strong>, or fill a
+   bucket at once with <em>Choose categories</em> on its card.</p>
+<form method="post" action="{{ url_for('category_buckets_save') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 <table class="txns">
-  <thead><tr><th>Category</th><th>Also</th><th class="num">Charges</th><th class="num">Spent</th></tr></thead>
-  <tbody>{% for r in rows %}<tr><td><strong>{{ r.name }}</strong></td><td class="muted">{{ r.also | join(", ") }}</td>
-    <td class="num">{{ r.n }}</td><td class="num">{{ r.spent | money }}</td></tr>{% endfor %}</tbody>
+  <thead><tr><th>Category</th><th>Also</th><th class="num">Charges</th><th class="num">Spent</th><th>Bucket</th></tr></thead>
+  <tbody>{% for r in rows %}{% set chosen = r.bucket %}<tr class="{% for b in buckets if b.id == r.bucket %}bk-{{ b.color }} bk-row{% endfor %}">
+    <td><strong>{{ r.name }}</strong></td><td class="muted">{{ r.also | join(", ") }}</td>
+    <td class="num">{{ r.n }}</td><td class="num">{{ r.spent | money }}</td>
+    <td class="nowrap"><select name="b:{{ r.name }}" aria-label="Bucket for {{ r.name }}">
+      <option value="">No bucket</option>
+      {% for b in buckets %}<option value="{{ b.id }}"{{ " selected" if b.id == chosen }}>{{ b.name }}</option>{% endfor %}
+    </select></td></tr>{% endfor %}</tbody>
 </table>
+<p class="buttons"><button type="submit">Save buckets</button></p>
+</form>
 {% if idle %}<p class="muted small">No spending in this period (income labels, or not used lately): {{ idle | join(", ") }}.</p>{% endif %}
 
 {% if merges %}

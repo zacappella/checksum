@@ -3,7 +3,7 @@
 {% macro charges(items, signed, back) %}
     <table class="txns ytxns">
       <thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr></thead>
-      <tbody>{% for i in items %}{% if i.txn %}{% set t = i.txn %}<tr>
+      <tbody>{% for i in items %}{% if i.txn %}{% set t = i.txn %}{% set b = bucket_of(t.category) if bucket_of is defined else none %}<tr{% if b %} class="bk-{{ b.color }} bk-row"{% endif %}>
         <td class="nowrap">{{ t.posted }}</td>
         <td>{% if t.label %}<strong>{{ t.label }}</strong> &middot; {% endif %}{{ t.description }}
           {% set mc = merchants.get(t.merchant, {}) %}{% set mn = mc.values() | sum %}

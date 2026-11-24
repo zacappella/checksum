@@ -30,8 +30,8 @@
 {% if view == "year" %}<p class="muted">{{ year }}{{ " so far" if year == years[0] }}, added up:
   {% if n == 1 %}{{ month_name(ms[0]) }} only{% else %}{{ month_name(ms[0]) }} to {{ month_name(ms[-1]) }} ({{ n }} months){% endif %}{{ ", the months your data covers" if n < 12 and year != years[0] }}.</p>{% endif %}
 <div class="stats">
-  <div class="t-ok"><strong>{{ tot.income | money }}</strong><span>money in</span></div>
-  <div class="t-bad"><strong>{{ tot.spending | money }}</strong><span>spending{% if view == "year" %} ({{ (tot.spending // n) | money }} a month){% endif %}</span></div>
+  <a class="tile t-ok" href="#money-in" title="Money in by category"><strong>{{ tot.income | money }}</strong><span>money in</span></a>
+  <a class="tile t-bad" href="#categories" title="Spending by category"><strong>{{ tot.spending | money }}</strong><span>spending{% if view == "year" %} ({{ (tot.spending // n) | money }} a month){% endif %}</span></a>
   <div class="{{ 't-ok' if tot.net >= 0 else 't-bad' }}"><strong>{{ tot.net | flow }}</strong><span>{% if tot.net >= 0 %}saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}{% else %}overspent: spending was more than money in{% endif %}</span></div>
   <div class="t-save"><strong>{{ tot.to_savings | flow }}</strong><span>{% if tot.to_savings >= 0 %}moved into savings{% else %}taken out of savings{% endif %}; everyday accounts {{ tot.everyday | flow }}</span></div>
 </div>
@@ -68,6 +68,15 @@
 
 <h2 id="categories">Where {{ heading }}'s money went</h2>
 <datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+{% if cats and any_buckets %}
+<div class="bucket-split">
+  {{ bucket_bar }}
+  <p class="legend">{% for x in bucket_split %}<span class="bk-{{ x.bucket.color if x.bucket else 'none' }}"><span class="swatch"></span>
+    {{ x.bucket.name if x.bucket else "No bucket" }} <strong>{{ x.total | money }}</strong> <span class="muted">{{ x.share }}%</span></span>{% endfor %}
+    <a class="muted" href="{{ url_for('categories_page') }}#buckets">Edit buckets</a></p>
+</div>
+{% elif cats %}<p class="muted small">Tip: group categories into buckets such as Essential and Non-essential on
+  <a href="{{ url_for('categories_page') }}#buckets">Categories</a> to see the split here.</p>{% endif %}
 {% if cats %}
 <p class="muted">Click a category to see its charges. Under each description is the merchant it's grouped under, with
    how many transactions it has. If a charge is in the wrong category, type the right one and choose
@@ -80,7 +89,8 @@
   <div class="ycat-head" aria-hidden="true"><span>Category</span><span class="num">Total</span><span class="num">Per month</span><span class="num">Months</span><span>Share</span></div>
   {% endif %}
   {% for c in cats %}
-  <details class="ycat{{ ' cf-cat' if view == 'month' }}" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}>
+  {% set b = bucket_of(c.name) %}
+  <details class="ycat{{ ' cf-cat' if view == 'month' }}{{ ' bk-' ~ b.color ~ ' bk-cat' if b }}" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}{% if b %} title="{{ b.name }}"{% endif %}>
     {% if view == "month" %}
     <summary><span class="name">{{ c.name }}</span><span class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></span>
       <span class="num">{{ c.total | money }}</span>
@@ -149,7 +159,7 @@
 <h2>Largest transactions in {{ heading }}</h2>
 <table class="txns">
   <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead>
-  <tbody>{% for t in largest %}<tr><td class="nowrap">{{ t.posted }}</td><td>{% if t.label %}<strong>{{ t.label }}</strong><br><span class="muted">{{ t.description }}</span>{% else %}{{ t.description }}{% endif %}<br><span class="muted">{{ t.account }}</span></td>
+  <tbody>{% for t in largest %}{% set b = bucket_of(t.category) %}<tr{% if b %} class="bk-{{ b.color }} bk-row" title="{{ b.name }}"{% endif %}><td class="nowrap">{{ t.posted }}</td><td>{% if t.label %}<strong>{{ t.label }}</strong><br><span class="muted">{{ t.description }}</span>{% else %}{{ t.description }}{% endif %}<br><span class="muted">{{ t.account }}</span></td>
     <td>{{ t.category }}{% if t.category_source == "learned" %} <span class="muted">(learned)</span>{% endif %}</td>
     <td class="num {{ 'in' if t.amount_cents > 0 else 'out' }}">{{ t.amount_cents | flow }}</td></tr>{% endfor %}</tbody>
 </table>

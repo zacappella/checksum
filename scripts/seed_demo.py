@@ -191,6 +191,11 @@ def seed(home: Path) -> None:
     sync_sheet(CsvFolderSource(log_dir), store, cfg)
     store.set_recurring_name("EVERGREEN AUTO", cents(412.36), "Car loan")
     store.set_recurring_name("HARBOR MORTGAGE", cents(2150), "Mortgage")
+    essential, non_essential = (b["id"] for b in store.buckets())
+    for cat in ("Housing", "Groceries", "Car", "Utilities", "Gas", "Pets", "Home repair"):
+        store.set_category_bucket(cat, essential)
+    for cat in ("Dining", "Coffee", "Fitness", "Books", "Subscriptions"):
+        store.set_category_bucket(cat, non_essential)
     check = store.conn.execute("SELECT id FROM bank_txns WHERE description='CHECK 1042'").fetchone()["id"]
     store.set_txn_category(check, "Home repair")
     store.close()

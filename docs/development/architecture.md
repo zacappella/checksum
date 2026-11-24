@@ -65,6 +65,7 @@ version: **9**.
 | `merchant_categories` | Categories you assigned to merchants |
 | `txn_categories` | Categories you assigned to single transactions (account + row hash) |
 | `category_merges` | Your label decisions: merged into another category, or kept separate (keyed by normalized label) |
+| `buckets`, `category_buckets` | Buckets of categories (name, color, order; Essential and Non-essential to start) and which bucket each category is in (by normalized label) |
 | `recurring_names` | Names you gave recurring charges (merchant + usual amount) |
 | `merchant_merges` | Conflicts left when merchant keys were merged (v9): the category or name kept and the one dropped |
 | `insight_reviews` | Dismissed or snoozed insights |

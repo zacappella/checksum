@@ -147,3 +147,18 @@ def meter(value: int, total: int, *, css: str = "s-accent", label: str = "") -> 
     return Markup(f'<svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{escape(label)}">'
                   f'<rect class="track" width="100" height="8" rx="4"/><rect class="fill {css}" width="{pct:.2f}" height="8" rx="4"/>'
                   f'<title>{escape(label)}</title></svg>')
+
+
+def stack(parts: list[tuple[int, str, str]], *, label: str = "") -> Markup:
+    """One bar split into parts [(value, css class, label)], e.g. spending by bucket. Negative parts are left out."""
+    parts = [(v, css, lab) for v, css, lab in parts if v > 0]
+    total = sum(v for v, _, _ in parts) or 1
+    out = [f'<svg class="stack" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{escape(label)}">',
+           '<rect class="track" width="100" height="10" rx="5"/>']
+    x = 0.0
+    for v, css, lab in parts:
+        w = v * 100 / total
+        out.append(f'<rect class="seg {css}" x="{x:.2f}" width="{max(w - 0.4, 0):.2f}" height="10"><title>{escape(lab)}</title></rect>')
+        x += w
+    out.append(f"<title>{escape(label)}</title></svg>")
+    return Markup("".join(out))

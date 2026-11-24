@@ -196,3 +196,4 @@ class Categorizer:
             elif cats[c] == 1 and key not in {label_key(x) for x in self.chosen}:
                 out.append(dict(label=c, count=1, target=None, why="used only once"))
         return out
+
