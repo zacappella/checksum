@@ -29,7 +29,7 @@
 {% else %}
 {% if view == "year" %}<p class="muted">{{ year }}{{ " so far" if year == years[0] }}, added up:
   {% if n == 1 %}{{ month_name(ms[0]) }} only{% else %}{{ month_name(ms[0]) }} to {{ month_name(ms[-1]) }} ({{ n }} months){% endif %}{{ ", the months your data covers" if n < 12 and year != years[0] }}.</p>{% endif %}
-<div class="stats">
+<div class="stats four">
   <a class="tile t-ok" href="#money-in" title="Money in by category"><strong>{{ tot.income | money }}</strong><span>money in</span></a>
   <a class="tile t-bad" href="#categories" title="Spending by category"><strong>{{ tot.spending | money }}</strong><span>spending{% if view == "year" %} ({{ (tot.spending // n) | money }} a month){% endif %}</span></a>
   <div class="{{ 't-ok' if tot.net >= 0 else 't-bad' }}"><strong>{{ tot.net | flow }}</strong><span>{% if tot.net >= 0 %}saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}{% else %}overspent: spending was more than money in{% endif %}</span></div>
@@ -60,6 +60,44 @@
   {% endset %}
   {% if view == "year" %}{{ table }}{% else %}<details><summary>Show as a table: money in, spending and saved for each month</summary>{{ table }}</details>{% endif %}
 </section>
+{% if check %}
+<section class="card check-card" id="balances">
+  <h2>Saved vs your balances</h2>
+  <p class="muted">How what you saved {{ "this month" if view == "month" else "in " ~ year }} adds up to the change in your
+     balances: bank accounts, minus what's owed on cards.{% if check_left_out %} {{ check_left_out | join(", ") }} isn't
+     included: no statements yet.{% endif %}</p>
+  <table class="ledger">
+    <tbody>
+      <tr><td>Saved <span class="muted">(money in &minus; spending)</span></td><td class="num">{{ check.saved | flow }}</td></tr>
+      {% if check.interest %}<tr><td>Interest and dividends <span class="muted">(not counted as money in)</span></td><td class="num">{{ check.interest | flow }}</td></tr>{% endif %}
+      {% if check.outside %}<tr class="flag"><td>To or from accounts that aren't imported, not counted as spending
+        <span class="muted">(details below)</span></td><td class="num">{{ check.outside | flow }}</td></tr>{% endif %}
+      {% if check.in_transit %}<tr><td>Transfers between your accounts that cross the {{ view }}'s edge
+        <span class="muted">(the other side is in another {{ view }})</span></td><td class="num">{{ check.in_transit | flow }}</td></tr>{% endif %}
+    </tbody>
+    <tbody class="result">
+      <tr class="total"><td>Change in what you have</td><td class="num">{{ check.total | flow }}</td></tr>
+      <tr class="sub"><td>Bank balances</td><td class="num">{{ check.bank_change | flow }}</td></tr>
+      <tr class="sub"><td>Card balances {{ "paid down" if check.card_change >= 0 else "run up" }}</td><td class="num">{{ check.card_change | flow }}</td></tr>
+    </tbody>
+  </table>
+  {% if check.outside_items %}
+  <details{{ " open" if view == "year" or opened == "balances" }}><summary>Money to or from accounts that aren't imported ({{ check.outside_items | length }})</summary>
+    <p class="muted small">Set aside, so not spending, but it left (or reached) your imported accounts. If any of these
+       were really spending (paying people, a loan payment, a card whose purchases you don't import), give the charge or
+       the merchant a real category on this page; <em>Not spending</em> and <em>Transfer</em> fit only money moved to
+       your own accounts elsewhere.</p>
+    <table class="compact"><tbody>{% for m, cat, k, v in check.outside_items %}<tr>
+      <td><strong>{{ title(m) }}</strong> <span class="muted small">&middot; {{ k }} transaction{{ "s" if k != 1 }}</span></td>
+      <td class="muted">{{ cat }}</td><td class="num {{ 'out' if v < 0 else 'in' }}">{{ v | flow }}</td></tr>{% endfor %}</tbody></table>
+    <p class="muted small">Each charge, with a box to give it a category (<strong>This one</strong>) or its merchant
+       (<strong>Merchant (n)</strong>, every transaction from it, past and future):</p>
+    {{ charges(check_items, check.outside, url_for('cashflow', open="balances", **place) ~ "#balances") }}
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
 <p class="muted">Money moving between your own accounts (card payments, transfers) isn't spending, so a card purchase counts
    once: when you make it. Refunds reduce spending. <strong>Saved</strong> is money in minus spending:
    what's left over, wherever it sits. <em>Into savings accounts</em> is the part you moved to your

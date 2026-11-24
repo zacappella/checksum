@@ -25,8 +25,8 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 # show the one matching the reader's theme (Zensical's #only-light / #only-dark image suffixes).
 PAGES = [
     ("overview", "/", 1500),
-    ("cashflow", "/cashflow?month=2026-10&open=Groceries", 3300),
-    ("cashflow-year", "/cashflow?view=year&open=Car", 3400),
+    ("cashflow", "/cashflow?month=2026-10&open=Groceries", 4100),
+    ("cashflow-year", "/cashflow?view=year&open=Car", 4270),
     ("trends", "/trends", 3600),
     ("insights", "/insights", 2100),
     ("categories", "/categories", 2300),

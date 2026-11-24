@@ -144,3 +144,61 @@ class TestPages(PagesBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBalanceCheck(unittest.TestCase):
+    def test_saved_adds_up_to_the_change_in_balances(self):
+        from checksum.analytics import balance_check
+        bank = [T(CHECKING, 2026, 9, 1, 500000, "PAYROLL ACME"),
+                T(CHECKING, 2026, 9, 2, -80000, "Transfer to Share 0002"), T(SAVINGS, 2026, 9, 2, 80000, "Transfer from Share 0001"),
+                T(CHECKING, 2026, 9, 5, -40000, "ACME CARD AUTOPAY"),  # a card payment by description, card not imported
+                T(CHECKING, 2026, 9, 6, -25000, "LOANCO PAYOFF"),  # categorized Not spending below
+                T(SAVINGS, 2026, 9, 30, 1234, "Dividend Deposit"),
+                T(CARD, 2026, 9, 10, -12000, "CORNER GROCER"), T(CARD, 2026, 9, 28, 30000, "Payment Thank You"),
+                T(CHECKING, 2026, 9, 28, -30000, "VISA CARD PAYMENT")]
+        a = build(bank, months_statements(CHECKING, SAVINGS, CARD, months=SEP), savings_accounts={SAVINGS[0]},
+                  merchant_categories={"LOANCO PAYOFF": "Not spending"})
+        c = balance_check(a, ["2026-09"])
+        self.assertEqual((c.saved, c.interest, c.outside, c.in_transit), (488000, 1234, -65000, 0))
+        self.assertEqual((c.bank_change, c.card_change), (406234, 18000))  # 5000+-800+800-400-250+12.34-300; card paid down 300-120
+        self.assertEqual(c.saved + c.interest + c.outside + c.in_transit, c.total)
+        self.assertEqual({(cat, v) for _, cat, _, v in c.outside_items},
+                         {("Not spending", -25000), ("transfer or card payment (by description)", -40000)})
+        self.assertIsNone(balance_check(a, ["2026-10"]))
+
+    def test_your_category_beats_a_description_guess_but_not_a_matched_transfer(self):
+        bank = [T(CHECKING, 2026, 9, 5, -40000, "LOANCO AUTOPAY"),  # set aside by the "autopay" pattern
+                T(CHECKING, 2026, 9, 6, -30000, "VISA CARD PAYMENT"), T(CARD, 2026, 9, 6, 30000, "Payment Thank You")]
+        a = build(bank, months_statements(CHECKING, CARD, months=SEP),
+                  merchant_categories={"LOANCO AUTOPAY": "Loan", "VISA CARD": "Loan", "PAYMENT THANK": "Loan"})
+        got = {t.description: t.flow for t in a.txns}
+        self.assertEqual(got["LOANCO AUTOPAY"], "spending")
+        self.assertEqual((got["VISA CARD PAYMENT"], got["Payment Thank You"]), ("excluded", "excluded"))
+        self.assertEqual(a.flows["2026-09"].by_category, {"Loan": 40000})  # no such month (or only spending-log months): nothing to check
+
+
+class TestBalanceCheckPage(PagesBase):
+    def test_on_cash_flow(self):
+        html = self.get("/cashflow", month="2026-10")[1]
+        section = html.split('id="balances"')[1].split("</section>")[0]
+        self.assertIn("Saved vs your balances", section)
+        self.assertIn("Change in what you have", section)
+        self.assertIn("Card balances", section)
+
+    def test_money_to_accounts_not_imported_can_be_recategorized(self):
+        with Store(self.db) as st:
+            chk = st.find_account("Checking")
+            sid = st.conn.execute("SELECT id FROM statements WHERE account_id=? ORDER BY period_end DESC LIMIT 1", (chk.id,)).fetchone()[0]
+            st.conn.execute("INSERT INTO bank_txns (account_id, statement_id, posted, amount_cents, description, row_hash) "
+                            "VALUES (?,?,?,?,?,?)", (chk.id, sid, "2026-10-21", -40000, "LOANCO CCPYMT", "lc"))
+            st.conn.commit()
+            txn = st.conn.execute("SELECT id FROM bank_txns WHERE row_hash='lc'").fetchone()[0]
+        section = self.get("/cashflow", month="2026-10")[1].split('id="balances"')[1].split("</section>")[0]
+        self.assertIn("LOANCO CCPYMT", section)
+        self.assertIn(f'name="txn" value="{txn}"', section)  # a category box for the charge
+        self.assertIn('value="/cashflow?open=balances&amp;month=2026-10#balances"', section)
+        self.assertIn('name="merchant" value="LOANCO CCPYMT"', section)
+        self.post("/merchants/category", {"merchant": "LOANCO CCPYMT", "category": "Loan"})
+        html = self.get("/cashflow", month="2026-10")[1]
+        self.assertNotIn("LOANCO CCPYMT", html.split('id="balances"')[1].split("</section>")[0])
+        self.assertIn('id="cat-loan"', html)  # now it's spending

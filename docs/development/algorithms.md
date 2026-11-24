@@ -53,7 +53,9 @@ account and row hash).
 - **Category** priority: yours for the transaction > yours for the merchant > the matched sheet row's > learned (the
   most common category among the merchant's sheet-matched transactions with the same sign) > description rules > Uncategorized. Positive
   amounts on a bank account take a rule's category only when it's *Not spending*; otherwise, with no category, they're
-  *Income*. See [Categories](#categories) for normalization and rules.
+  *Income*. See [Categories](#categories) for normalization and rules. A category you set (on the transaction or
+  its merchant) that isn't *Not spending* brings back a transaction set aside only by `transfer_patterns` (by
+  description); transfer pairs and reversals stay set aside.
 - **Merchant key**: one name for every charge from one store, whatever the card network prints after the name.
   Leading `ACH`/`POS`/`Debit Card Purchase` and similar words, payment-processor prefixes (`SQ *`, `TST*`, `MED*`,
   ...) and leading store codes (more digits than letters) are removed. The key is then the next word plus at most one
@@ -81,6 +83,11 @@ account and row hash).
   isn't one leg of a transfer pair. In a provisional month: minus the amount of each sheet row with a savings label.
   A bank account is a savings account when you set it, or by default when its name matches `savings` or
   `money market`.
+- **Saved vs your balances** (`balance_check`), over the months that have statements: every transaction is counted
+  (income, spending, refund) or excluded, so `saved + Σ excluded = Σ all amounts = Δ bank balances + Δ card balances
+  paid down`, exactly. Excluded amounts are split by reason: *ignored by rule* (interest, dividends), transfer pairs
+  and reversals (whose other side falls outside the months), and the rest (category *Not spending*/*Transfer*/savings,
+  card payments by description), listed per merchant as money to or from accounts that aren't imported.
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
   accounts that average at least $50 of spending a month.
 - **Coverage**: the share of a month's spending that has a category.

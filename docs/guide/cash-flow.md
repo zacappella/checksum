@@ -39,6 +39,30 @@ Which accounts are savings accounts, and what else counts as moved into savings:
   counts when its category is *Savings*, *Investment* or similar (*Transfer from savings* counts against it).
 - A paycheck deposited straight into a savings account is money in, and moved into savings.
 
+## Saved vs your balances { #balances }
+
+*Saved* is a flow, not a balance, so it rarely equals how much more money you have. This box, under the chart, shows
+how it turns into the change in your balances for the month or year:
+
+| Line | What it is |
+|---|---|
+| Saved | Money in minus spending |
+| Interest and dividends | Growth on your accounts, which isn't counted as money in |
+| To or from accounts that aren't imported | Money set aside (categorized *Not spending* or *Transfer*, or a card payment recognized by its description) whose other side isn't in an imported account. It left your accounts without counting as spending. Highlighted, with the details listed under the box |
+| Transfers that cross the month's (or year's) edge | Money moved between two of your accounts where the other side lands in another period |
+| **Change in what you have** | Bank balances minus what's owed on cards, split into the two |
+
+The lines always add up exactly, since every transaction is either counted or set aside. Two common reasons the
+change in what you have is lower than *Saved*: paying off card balances from purchases made before the period (counted
+as spending when they were made, so the payment isn't spending now), and money sent to accounts that aren't imported.
+If something in the list was really spending (paying people, a loan payment, a card whose purchases you don't
+import), give it a real category right there: each charge is listed with **This one** and **Merchant (n)**, as in the
+category lists. *Not spending* and *Transfer* fit only money moved to your own accounts elsewhere. A category you set
+also wins over a payment recognized only by its description (a "card payment" that was really a loan payment), but
+not over a transfer matched between two of your own imported accounts.
+
+Months without statements yet are left out of this box, since their figures come from your spending log.
+
 ## Month and year views { #views }
 
 Both views have the same layout, so a month and a year read the same way:

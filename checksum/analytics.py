@@ -321,6 +321,12 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
                 t.category, t.category_source = ruled, "rule"
             elif t.flow == "income":
                 t.category = "Income"
+        # A category you chose beats a description guess that set the transaction aside (a "card payment" that was
+        # really a loan payment), though not a matched transfer between two of your own accounts.
+        if (t.flow == "excluded" and t.category_source in ("txn", "yours") and not not_spending(t.category)
+                and t.excluded_why == "transfer or card payment (by description)"):
+            t.flow = "spending" if t.amount_cents < 0 else ("income" if t.kind == "bank" else "refund")
+            t.excluded_why = ""
         if t.flow != "excluded" and not_spending(t.category):
             t.flow, t.excluded_why = "excluded", f"category {t.category!r} (not spending)"
 
@@ -573,3 +579,61 @@ def fmt(cents: int | None) -> str:
 
 def title(merchant: str) -> str:
     return " ".join(w if len(w) <= 3 and w.isupper() and not w.isalpha() else w.capitalize() for w in merchant.split())
+
+
+@dataclass
+class BalanceCheck:
+    """How "saved" (money in minus spending) turns into the change in your balances over some months.
+
+    Every imported transaction is either counted (income, spending, refunds) or set aside, so
+    saved + everything set aside = the change in all imported balances, exactly. Set-aside money is split into what
+    explains the difference: interest and dividends, money sent to (or received from) accounts that aren't imported,
+    and transfers between your own accounts whose two sides fall in different periods."""
+    months: list[str]
+    saved: int
+    interest: int  # ignored by rule (dividends, interest paid)
+    outside: int  # set aside but one-sided: to/from accounts that aren't imported (by category or description)
+    in_transit: int  # transfer pairs and reversals whose other side is outside these months
+    bank_change: int  # change in bank balances
+    card_change: int  # change in what's owed on cards (positive: paid down)
+    outside_items: list[tuple[str, str, int, int]] = field(default_factory=list)  # (merchant, category, count, total)
+    outside_txns: list[Txn] = field(default_factory=list)  # the transactions behind `outside`
+
+    @property
+    def total(self) -> int:
+        """The change in what you have: bank balances minus card balances."""
+        return self.bank_change + self.card_change
+
+
+def balance_check(a: Analysis, months: list[str]) -> BalanceCheck | None:
+    """None when none of these months has statements yet (in-progress months come from the spending log)."""
+    ms = [m for m in months if m in a.flows and not a.flows[m].provisional]
+    if not ms:
+        return None
+    sel = set(ms)
+    txns = [t for t in a.txns if t.month in sel]
+    interest = outside = in_transit = bank = card = 0
+    items: dict[tuple[str, str], list[int]] = {}
+    outside_txns: list[Txn] = []
+    for t in txns:
+        if t.kind == "bank":
+            bank += t.amount_cents
+        else:
+            card += t.amount_cents  # a card payment (positive) pays the balance down
+        if t.flow != "excluded":
+            continue
+        why = t.excluded_why
+        if why.startswith("ignored by rule"):
+            interest += t.amount_cents
+        elif why.startswith(("transfer from", "transfer to", "reversed", "reversal")):
+            in_transit += t.amount_cents
+        else:
+            outside += t.amount_cents
+            outside_txns.append(t)
+            it = items.setdefault((t.merchant, t.category if t.category != UNCATEGORIZED else why), [0, 0])
+            it[0] += 1
+            it[1] += t.amount_cents
+    saved = sum(a.flows[m].net for m in ms)
+    return BalanceCheck(ms, saved, interest, outside, in_transit, bank, card,
+                        sorted(((m, c, n, v) for (m, c), (n, v) in items.items()), key=lambda x: x[3]),
+                        sorted(outside_txns, key=lambda t: (t.merchant, t.posted)))

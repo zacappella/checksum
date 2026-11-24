@@ -358,6 +358,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                    opened=args.get("open"), merchants=merchant_counts(a), sources=SOURCES, title=analytics.title,
                    month_name=month_name, month_options=[(y, [m for m in reversed(a.months) if m[:4] == y]) for y in years])
         ctx.update(ctx_buckets)
+        check = analytics.balance_check(a, ms)
+        ctx.update(check=check, check_left_out=[month_name(m) for m in ms if a.flows[m].provisional] if check else [],
+                   check_items=[dict(txn=t, date=t.posted, amount=t.amount_cents) for t in check.outside_txns] if check else [])
         if view == "month":
             f = a.flows[month]
             month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
@@ -1053,9 +1056,8 @@ def merchant_counts(a) -> dict[str, Counter]:
     """Per merchant (all time, in and out): how many transactions in which categories, so "Merchant (n)" says what it
     would change (a merchant's category applies to money in and out alike)."""
     merchants: dict[str, Counter] = {}
-    for t in a.txns:
-        if t.flow != "excluded" or t.category_source in ("yours", "txn"):
-            merchants.setdefault(t.merchant, Counter())[t.category] += 1
+    for t in a.txns:  # all of them, set-aside ones too: a merchant's category applies to every one
+        merchants.setdefault(t.merchant, Counter())[t.category] += 1
     return merchants
 
 
