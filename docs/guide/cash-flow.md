@@ -1,9 +1,11 @@
 # Cash flow
 
-Money in and money out, month by month, from your statements.
+Money in and money out, from your statements, for one month or a whole year. The **Month | Year** switch at the top
+changes the view; the arrows next to it step to the previous or next month (or year), and the menu jumps to any of
+them.
 
-![Cash flow](../assets/screenshots/cashflow.png#only-light)
-![Cash flow](../assets/screenshots/cashflow-dark.png#only-dark)
+![Cash flow, one month](../assets/screenshots/cashflow.png#only-light)
+![Cash flow, one month](../assets/screenshots/cashflow-dark.png#only-dark)
 
 ## What counts
 
@@ -37,25 +39,62 @@ Which accounts are savings accounts, and what else counts as moved into savings:
   counts when its category is *Savings*, *Investment* or similar (*Transfer from savings* counts against it).
 - A paycheck deposited straight into a savings account is money in, and moved into savings.
 
-## The page
+## Month and year views { #views }
 
-- **Tiles** for the chosen month: money in, spending, saved (with its share of money in) or overspent, and how much
-  of it moved into savings.
-- **Money in and spending by month**: bars for each month with what was saved as a line; hover for exact values. A month
-  marked `*` is *partial*: an account's statements don't cover all of it (accounts averaging under $50 a month of
-  spending don't count, so an idle card with a missing statement doesn't flag every month). *Show as a table*, under
-  the chart, lists the same figures for each month (money in, spending, saved, moved into savings, and any note), with
-  each month linking to its page. The [Year](year.md) page adds it all up.
-- **Where the month's money went**: spending by category, its share of the month, and the **typical** amount (the
-  median of earlier months that are well categorized). **Click a category** to see the month's charges in it and fix
-  any in the wrong category (*This one* or *Merchant (n)*), exactly as on the [Year](year.md#checking-a-categorys-charges)
-  page; the page comes back with the category open. A month in progress lists its spreadsheet rows instead.
+Both views have the same layout, so a month and a year read the same way:
+
+1. **Tiles**: money in, spending (in the year view, with the monthly average), saved (with its share of money in) or
+   overspent, and how much of it moved into savings.
+2. **The chart**: money in, spending and money moved into savings as bars, with what was saved as a line; hover for
+   exact values. The month view shows the 12 months up to the chosen one, highlighted; the year view shows that
+   year's months, with the table of figures (and a total row) right under it. In the month view the same table is
+   under *Show as a table*. A month marked `*` is *partial*: an account's statements don't cover all of it (accounts
+   averaging under $50 a month of spending don't count, so an idle card with a missing statement doesn't flag every
+   month).
+3. **Where the money went**: spending by category and its share. The month view adds the **typical** amount (the
+   median of earlier months that are well categorized); the year view adds the total divided by the number of
+   months, and how many months the category appears in. Refunds reduce their category, so a category can be slightly
+   negative.
+4. **Money in by category**: salary, refunds to a bank account, reimbursements and so on.
+
+Every category in 3 and 4 opens to the charges behind it ([below](#charges)).
+
+Only in the month view:
+
 - **Give these merchants a category**: the biggest uncategorized merchants of the last three months, each with a box
   to set its category. The choice applies to every past and future charge from that merchant. To categorize a single
   charge or merge duplicate labels, use [Categories](categories.md).
 - **Largest transactions** of the month, with recurring charges shown by the name you gave them.
 - **Balances over time**: cash in bank accounts, what's owed on cards, and the difference, from each statement's
   closing balance.
+
+Switching keeps your place: from a month, *Year* opens that month's year; from a year, *Month* opens the year's latest
+month. The year view of the current year is the year so far.
+
+![Cash flow, one year](../assets/screenshots/cashflow-year.png#only-light)
+![Cash flow, one year](../assets/screenshots/cashflow-year-dark.png#only-dark)
+
+## Checking a category's charges { #charges }
+
+Click a category to open the charges in it for the month or year: date, description (with the name you gave a
+recurring charge, and the spreadsheet vendor it was matched to), account, amount, and where its category came from
+(*spending log*, *learned*, *rule*, *set for the merchant*, *set on this charge*). The entries add up to the
+category's total.
+
+Under each description is the **merchant** the charge is grouped under (the description without card-network
+prefixes and store numbers, e.g. *Corner Cafe*), how many transactions that merchant has in all your data, and, when
+they're not all in one category, how they're split ("12 transactions in 2 categories: Dining 10, Groceries 2"). That
+tells you whether fixing the whole merchant is right.
+
+If a charge is in the wrong category, type the right one (your categories are suggested) and choose:
+
+- **This one** to change just that charge;
+- **Merchant (n)** to change all *n* transactions from that merchant, and future ones. A merchant's category
+  applies to money in and money out alike (a payment app you both pay and receive from), and the count includes both.
+
+A deposit that's really money moving between your own accounts can be changed to *Not spending*. The page reloads
+with the same category open. A month in progress lists its spreadsheet rows instead (marked *Spending log*); change
+those in the spreadsheet, since there's no statement transaction yet.
 
 ## Months in progress
 

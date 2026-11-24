@@ -198,7 +198,11 @@ class TestPages(PagesBase):
     def test_cashflow(self):
         code, html = self.get("/cashflow")
         self.assertEqual(code, 200)
-        self.assertIn("Cash flow <span class=\"muted-h\">2026-10</span>", html)
+        self.assertIn("Cash flow <span class=\"muted-h\">October 2026</span>", html)
+        self.assertIn('<a href="/cashflow?month=2026-10" aria-current="page">Month</a>', html)
+        self.assertIn('href="/cashflow?month=2026-09" aria-label="Previous month"', html)
+        self.assertIn('<span class="step off" aria-hidden="true">&rsaquo;</span>', html)  # October is the latest
+        self.assertIn('<rect class="hl"', html)  # the chosen month is highlighted in the chart
         self.assertIn("<title>Oct · Spending: $649.99</title>", html)  # 450 + 30 + 70.99 + the 99.00 annual fee
         self.assertIn("Groceries", html)
         self.assertIn("MYSTERY SHOP", html)  # largest transactions
@@ -211,7 +215,7 @@ class TestPages(PagesBase):
         groceries = html.split('id="cat-groceries"')[1].split("</details>")[0]
         self.assertEqual(groceries.count('<td class="nowrap">'), 1)  # just October's
         self.assertIn("-$450.00", groceries)
-        self.assertIn('value="/cashflow?month=2026-10&amp;open=Groceries#cat-groceries"', groceries)
+        self.assertIn('value="/cashflow?open=Groceries&amp;month=2026-10#cat-groceries"', groceries)
         self.assertIn('id="cat-groceries" open', self.get("/cashflow", month="2026-10", open="Groceries")[1])
 
     def test_assigning_a_category_updates_everything(self):
@@ -237,7 +241,7 @@ class TestPages(PagesBase):
         # The $99 annual fee (Fees, by rule) is in a category that's usually $0: flagged, and linked to its charges.
         fees = html.split('title="See the charges">Fees</a>')[0].rsplit("<tr", 1)[1]
         self.assertIn('class="flag"', fees)
-        self.assertIn('href="/year?year=2026&amp;open=Fees#cat-fees"', fees)
+        self.assertIn('href="/cashflow?month=2026-10&amp;open=Fees#cat-fees"', fees)
         self.assertIn('class="chip warn"', html.split('title="See the charges">Fees</a>')[1].split("</tr>")[0])
 
     def test_trends_small_new_spending_and_no_history(self):

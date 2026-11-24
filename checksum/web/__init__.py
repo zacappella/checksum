@@ -241,6 +241,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             rules = None  # the Reconcile page reports the config error
         return store().analysis(rules)
 
+    def month_name(m: str) -> str:
+        """'2026-10' -> 'October 2026'."""
+        y, mo = m.split("-")
+        return f"{calendar.month_name[int(mo)]} {y}"
+
     def month_label(m: str, months: list[str]) -> str:
         y, mo = m.split("-")
         multi_year = len({x[:4] for x in months}) > 1
@@ -252,71 +257,39 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     @app.get("/cashflow")
     def cashflow():
+        """One month (?month=YYYY-MM, the default view) or one year (?view=year&year=YYYY), laid out the same way."""
         a = analysis()
         if not a.months:
             return render_template("cashflow.html", empty=True)
-        shown = a.months[-12:]
-        month = request.args.get("month") or shown[-1]
-        if month not in a.flows:
-            abort(404, "No data for that month.")
-        f = a.flows[month]
-        labels = [month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown]
-        flow_chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
-                                          ("Spending", "s-out", [a.flows[m].spending for m in shown])],
-                                 line=("Saved", "s-net", [a.flows[m].net for m in shown]),
-                                 marks={i for i, m in enumerate(shown) if a.flows[m].partial},
-                                 title="Money in and spending by month")
-        items, _ = charge_items(a, [month])
-        cats = []
-        for cat, spent in sorted(f.by_category.items(), key=lambda kv: -kv[1]):
-            typical, n = a.typical(cat, month)
-            cats.append(dict(name=cat, spent=spent, typical=typical, n=n, items=items.get(cat, []), slug=category_slug(cat),
-                             meter=charts.meter(max(spent, 0), max(f.spending, 1), css="s-out" if cat != analytics.UNCATEGORIZED else "s-muted",
-                                                label=f"{cat}: {charts.money(spent)}")))
-        month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
-        largest = sorted(month_txns, key=lambda t: t.amount_cents)[:8]
-        recent = set(a.months[-3:])
-        unc = Counter()
-        for t in a.txns:
-            if t.flow == "spending" and t.category == analytics.UNCATEGORIZED and t.month in recent:
-                unc[t.merchant] -= t.amount_cents
-        # Balances over time: carry each account's last closing balance forward.
-        bank_accts = [n for n, k in a.account_kinds.items() if k == "bank"]
-        card_accts = [n for n, k in a.account_kinds.items() if k == "card"]
-        def at(acct, m):
-            known = [mm for mm in a.balances.get(acct, {}) if mm <= m]
-            return a.balances[acct][max(known)] if known else None
-        cash = [sum(v for v in (at(x, m) for x in bank_accts) if v is not None) for m in shown]
-        owed = [sum(v for v in (at(x, m) for x in card_accts) if v is not None) for m in shown]
-        balance_chart = charts.lines(labels, [("Cash in bank accounts", "s-in", cash), ("Owed on cards", "s-out", owed),
-                                              ("Cash minus card balances", "s-net", [c - o for c, o in zip(cash, owed)])],
-                                     title="Balances at each statement's close")
-        log_rows = sorted((s for s in a.provisional_rows.get(month, []) if s.amount_cents < 0),
-                          key=lambda s: s.amount_cents)[:8] if f.provisional else []
-        return render_template("cashflow.html", empty=False, a=a, f=f, month=month, shown=shown, flow_chart=flow_chart,
-                               log_rows=log_rows, log_count=len(a.provisional_rows.get(month, [])),
-                               balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
-                               categories=category_choices(a), saved_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
-                               month_label=month_label, any_partial=any(a.flows[m].partial for m in shown),
-                               opened=request.args.get("open"), merchants=merchant_counts(a), sources=SOURCES,
-                               title=analytics.title)
-
-    def category_choices(a) -> list[str]:
-        names = {c for c in a.categories + a.categorizer.categories()
-                 if c != analytics.UNCATEGORIZED and not analytics.not_spending(c)}
-        return sorted(names, key=str.lower) + ["Not spending"]
-
-    @app.get("/year")
-    def year_page():
-        a = analysis()
-        if not a.months:
-            return render_template("year.html", empty=True)
         years = sorted({m[:4] for m in a.months}, reverse=True)
-        year = request.args.get("year") or years[0]
-        if year not in years:
-            abort(404, "No data for that year.")
-        ms = [m for m in a.months if m[:4] == year]
+        args = request.args
+        view = "year" if args.get("view") == "year" else "month"
+        if view == "year":
+            year = args.get("year") or (args.get("month") or "")[:4] or years[0]
+            if year not in years:
+                abort(404, "No data for that year.")
+            ms = [m for m in a.months if m[:4] == year]
+            month = None
+            place = dict(view="year", year=year)
+            i = years.index(year)
+            prev = dict(view="year", year=years[i + 1]) if i + 1 < len(years) else None
+            nxt = dict(view="year", year=years[i - 1]) if i > 0 else None
+            switch = dict(month=dict(month=ms[-1]), year=place)
+            heading = year
+        else:
+            month = args.get("month") or a.months[-1]
+            if month not in a.flows:
+                abort(404, "No data for that month.")
+            ms = [month]
+            year = month[:4]
+            place = dict(month=month)
+            i = a.months.index(month)
+            prev = dict(month=a.months[i - 1]) if i > 0 else None
+            nxt = dict(month=a.months[i + 1]) if i + 1 < len(a.months) else None
+            switch = dict(month=place, year=dict(view="year", year=year))
+            heading = month_name(month)
         fl = [a.flows[m] for m in ms]
+        n = len(ms)
         tot = dict(income=sum(f.income for f in fl), spending=sum(f.spending for f in fl),
                    to_savings=sum(f.to_savings for f in fl), net=sum(f.net for f in fl))
         tot["everyday"] = tot["net"] - tot["to_savings"]
@@ -324,33 +297,86 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         for f in fl:
             spent.update(f.by_category)
             income.update(f.income_by)
-        n = len(ms)
         items, in_items = charge_items(a, ms)
-        merchants = merchant_counts(a)
-        slug = category_slug
-        cats = [dict(name=c, total=v, items=items.get(c, []), slug=slug(c), per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
-                     months=sum(1 for f in fl if f.by_category.get(c)),
-                     meter=charts.meter(max(v, 0), max(tot["spending"], 1),
-                                        css="s-out" if c != analytics.UNCATEGORIZED else "s-muted", label=f"{c}: {charts.money(v)}"))
-                for c, v in sorted(spent.items(), key=lambda kv: -kv[1]) if v]
-        labels = [month_label(m, ms) + (" (log)" if a.flows[m].provisional else "") for m in ms]
-        chart = charts.bars(labels, [("Money in", "s-in", [f.income for f in fl]), ("Spending", "s-out", [f.spending for f in fl]),
-                                     ("Into savings", "s-save", [f.to_savings for f in fl])],
-                            line=("Saved", "s-net", [f.net for f in fl]), marks={i for i, f in enumerate(fl) if f.partial},
-                            title=f"Money in, spending and saved by month, {year}")
-        pct = lambda v: round(v * 100 / tot["income"], 1) if tot["income"] > 0 else None
-        return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
-                               opened=request.args.get("open"), categories=category_choices(a), merchants=merchants,
-                               title=analytics.title,
-                               sources=SOURCES,
-                               income=[dict(name=c, total=v, items=in_items.get(c, []), slug=slug(c),
-                                            share=round(v * 100 / tot["income"], 1) if tot["income"] > 0 else 0,
-                                            meter=charts.meter(max(v, 0), max(tot["income"], 1), css="s-in", label=f"{c}: {charts.money(v)}"))
-                                       for c, v in income.most_common() if v], chart=chart, n=n,
-                               saved_rate=pct(tot["net"]),
-                               provisional=[m for m in ms if a.flows[m].provisional],
-                               partial=[m for m in ms if a.flows[m].partial],
-                               uncategorized=spent.get(analytics.UNCATEGORIZED, 0))
+        cats = []
+        for c, v in sorted(spent.items(), key=lambda kv: -kv[1]):
+            if not v:
+                continue
+            row = dict(name=c, total=v, items=items.get(c, []), slug=category_slug(c),
+                       share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
+                       meter=charts.meter(max(v, 0), max(tot["spending"], 1),
+                                          css="s-out" if c != analytics.UNCATEGORIZED else "s-muted",
+                                          label=f"{c}: {charts.money(v)}"))
+            if view == "month":
+                row["typical"] = a.typical(c, month)[0]
+            else:
+                row.update(per_month=v // n, months=sum(1 for f in fl if f.by_category.get(c)))
+            cats.append(row)
+        money_in = [dict(name=c, total=v, items=in_items.get(c, []), slug=category_slug(c),
+                         share=round(v * 100 / tot["income"], 1) if tot["income"] > 0 else 0,
+                         meter=charts.meter(max(v, 0), max(tot["income"], 1), css="s-in", label=f"{c}: {charts.money(v)}"))
+                    for c, v in income.most_common() if v]
+        # The chart: a year's months, or the 12 months up to the chosen one (highlighted).
+        if view == "year":
+            shown, hl = ms, None
+        else:
+            shown = a.months[max(0, i - 11):i + 1]
+            hl = len(shown) - 1
+        labels = [month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown]
+        chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
+                                     ("Spending", "s-out", [a.flows[m].spending for m in shown]),
+                                     ("Into savings", "s-save", [a.flows[m].to_savings for m in shown])],
+                            line=("Saved", "s-net", [a.flows[m].net for m in shown]),
+                            marks={k for k, m in enumerate(shown) if a.flows[m].partial}, highlight=hl,
+                            title=f"Money in, spending and saved by month{', ' + year if view == 'year' else ''}")
+        ctx = dict(empty=False, a=a, view=view, year=year, years=years, month=month, ms=ms, n=n, tot=tot, place=place,
+                   prev=prev, nxt=nxt, switch=switch, heading=heading, cats=cats, money_in=money_in, chart=chart,
+                   shown=shown, saved_rate=round(tot["net"] * 100 / tot["income"], 1) if tot["income"] > 0 else None,
+                   provisional=[month_name(m) for m in ms if a.flows[m].provisional],
+                   partial=[month_name(m) for m in ms if a.flows[m].partial],
+                   uncategorized_total=spent.get(analytics.UNCATEGORIZED, 0),
+                   coverage=round(sum(f.categorized for f in fl) * 100 / tot["spending"]) if tot["spending"] > 0 else 100,
+                   any_partial=any(a.flows[m].partial for m in shown), categories=category_choices(a),
+                   opened=args.get("open"), merchants=merchant_counts(a), sources=SOURCES, title=analytics.title,
+                   month_name=month_name, month_options=[(y, [m for m in reversed(a.months) if m[:4] == y]) for y in years])
+        if view == "month":
+            f = a.flows[month]
+            month_txns = [t for t in a.txns if t.month == month and t.flow in ("spending", "refund")]
+            recent = set(a.months[-3:])
+            unc = Counter()
+            for t in a.txns:
+                if t.flow == "spending" and t.category == analytics.UNCATEGORIZED and t.month in recent:
+                    unc[t.merchant] -= t.amount_cents
+            # Balances over time: carry each account's last closing balance forward.
+            bank_accts = [x for x, k in a.account_kinds.items() if k == "bank"]
+            card_accts = [x for x, k in a.account_kinds.items() if k == "card"]
+            def at(acct, m):
+                known = [mm for mm in a.balances.get(acct, {}) if mm <= m]
+                return a.balances[acct][max(known)] if known else None
+            cash = [sum(v for v in (at(x, m) for x in bank_accts) if v is not None) for m in shown]
+            owed = [sum(v for v in (at(x, m) for x in card_accts) if v is not None) for m in shown]
+            ctx.update(f=f, largest=sorted(month_txns, key=lambda t: t.amount_cents)[:8],
+                       uncategorized=unc.most_common(12),
+                       log_rows=sorted((r for r in a.provisional_rows.get(month, []) if r.amount_cents < 0),
+                                       key=lambda r: r.amount_cents)[:8] if f.provisional else [],
+                       log_count=len(a.provisional_rows.get(month, [])),
+                       balance_chart=charts.lines(labels, [("Cash in bank accounts", "s-in", cash),
+                                                           ("Owed on cards", "s-out", owed),
+                                                           ("Cash minus card balances", "s-net", [c - o for c, o in zip(cash, owed)])],
+                                                  title="Balances at each statement's close"))
+        return render_template("cashflow.html", **ctx)
+
+    @app.get("/year")
+    def year_page():
+        """The year view moved into Cash flow; old links (and their open category) still work."""
+        q = {k: v for k, v in request.args.items() if k in ("year", "open")}
+        return redirect(url_for("cashflow", view="year", **q), code=301)
+
+    def category_choices(a) -> list[str]:
+        names = {c for c in a.categories + a.categorizer.categories()
+                 if c != analytics.UNCATEGORIZED and not analytics.not_spending(c)}
+        return sorted(names, key=str.lower) + ["Not spending"]
+
 
     @app.get("/categories")
     def categories_page():

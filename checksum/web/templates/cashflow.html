@@ -1,42 +1,64 @@
 {% extends "base.html" %}
-{% block title %}Cash flow{% if month %} {{ month }}{% endif %} &middot; Checksum{% endblock %}
+{% block title %}Cash flow{% if heading %} {{ heading }}{% endif %} &middot; Checksum{% endblock %}
 {% block main %}
 {% from "_charges.html" import charges with context %}
-<div class="page-head"><div><p class="eyebrow">Money in, money out</p><h1>Cash flow{% if month %} <span class="muted-h">{{ month }}</span>{% endif %}</h1></div>
+<div class="page-head"><div><p class="eyebrow">Money in, money out</p><h1>Cash flow{% if heading %} <span class="muted-h">{{ heading }}</span>{% endif %}</h1></div>
 {% if not empty %}
-<form class="inline-filter" method="get" action="{{ url_for('cashflow') }}">
-  <label>Month <select name="month">{% for m in a.months | reverse %}<option{{ " selected" if m == month }}>{{ m }}</option>{% endfor %}</select></label>
-  <button type="submit" class="secondary">Show</button>
-</form>
+<div class="period">
+  <nav class="seg" aria-label="View">
+    <a href="{{ url_for('cashflow', **switch.month) }}"{% if view == "month" %} aria-current="page"{% endif %}>Month</a>
+    <a href="{{ url_for('cashflow', **switch.year) }}"{% if view == "year" %} aria-current="page"{% endif %}>Year</a>
+  </nav>
+  <div class="stepper">
+    {% if prev %}<a class="step" href="{{ url_for('cashflow', **prev) }}" aria-label="Previous {{ view }}" title="Previous {{ view }}">&lsaquo;</a>{% else %}<span class="step off" aria-hidden="true">&lsaquo;</span>{% endif %}
+    <form class="pick" method="get" action="{{ url_for('cashflow') }}">
+      {% if view == "year" %}<input type="hidden" name="view" value="year">
+      <select name="year" aria-label="Year">{% for y in years %}<option{{ " selected" if y == year }}>{{ y }}</option>{% endfor %}</select>
+      {% else %}
+      <select name="month" aria-label="Month">{% for y, ms_ in month_options %}<optgroup label="{{ y }}">{% for m in ms_ %}<option value="{{ m }}"{{ " selected" if m == month }}>{{ month_name(m) }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+      {% endif %}
+      <button type="submit" class="secondary">Show</button>
+    </form>
+    {% if nxt %}<a class="step" href="{{ url_for('cashflow', **nxt) }}" aria-label="Next {{ view }}" title="Next {{ view }}">&rsaquo;</a>{% else %}<span class="step off" aria-hidden="true">&rsaquo;</span>{% endif %}
+  </div>
+</div>
 {% endif %}</div>
 
 {% if empty %}
 <p class="muted">Nothing to show yet. <a href="{{ url_for('import_folder_page') }}">Import statements</a> first.</p>
 {% else %}
+{% if view == "year" %}<p class="muted">{{ year }}{{ " so far" if year == years[0] }}, added up:
+  {% if n == 1 %}{{ month_name(ms[0]) }} only{% else %}{{ month_name(ms[0]) }} to {{ month_name(ms[-1]) }} ({{ n }} months){% endif %}{{ ", the months your data covers" if n < 12 and year != years[0] }}.</p>{% endif %}
 <div class="stats">
-  <div class="t-ok"><strong>{{ f.income | money }}</strong><span>money in</span></div>
-  <div class="t-bad"><strong>{{ f.spending | money }}</strong><span>spending</span></div>
-  <div class="{{ 't-ok' if f.net >= 0 else 't-bad' }}"><strong>{{ f.net | flow }}</strong><span>{% if f.net >= 0 %}saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}{% else %}overspent: spending was more than money in{% endif %}</span></div>
-  <div class="t-save"><strong>{{ f.to_savings | flow }}</strong><span>{% if f.to_savings >= 0 %}moved into savings{% else %}taken out of savings{% endif %}; everyday accounts {{ f.everyday | flow }}</span></div>
+  <div class="t-ok"><strong>{{ tot.income | money }}</strong><span>money in</span></div>
+  <div class="t-bad"><strong>{{ tot.spending | money }}</strong><span>spending{% if view == "year" %} ({{ (tot.spending // n) | money }} a month){% endif %}</span></div>
+  <div class="{{ 't-ok' if tot.net >= 0 else 't-bad' }}"><strong>{{ tot.net | flow }}</strong><span>{% if tot.net >= 0 %}saved{% if saved_rate is not none %} ({{ saved_rate }}% of money in){% endif %}{% else %}overspent: spending was more than money in{% endif %}</span></div>
+  <div class="t-save"><strong>{{ tot.to_savings | flow }}</strong><span>{% if tot.to_savings >= 0 %}moved into savings{% else %}taken out of savings{% endif %}; everyday accounts {{ tot.everyday | flow }}</span></div>
 </div>
-{% if f.provisional %}<p class="banner info" role="status"><strong>In progress.</strong> No statements cover {{ month }} yet
+{% if view == "month" and f.provisional %}<p class="banner info" role="status"><strong>In progress.</strong> No statements cover {{ heading }} yet
   (statements for all your regularly used accounts run to {{ a.covered_until }}), so these figures come from your spending log ({{ log_count }} entries). They
-  switch to statement data automatically once the month's statements are imported.</p>{% endif %}
-{% if f.partial %}<p class="banner warn"><strong>Partial month.</strong> Statements don't cover all of {{ month }} for:
-  {{ f.partial | join(", ") }}. Totals may be low.</p>{% endif %}
+  switch to statement data automatically once the month's statements are imported.</p>
+{% elif provisional %}<p class="banner info" role="status"><strong>Includes {{ provisional | join(", ") }} from your spending log.</strong>
+  No statements cover {{ "it" if provisional | length == 1 else "them" }} yet, so those figures are provisional.</p>{% endif %}
+{% if partial %}<p class="banner warn"><strong>Partial {{ "month" if view == "month" else "months: " ~ (partial | join(", ")) }}.</strong>
+  {% if view == "month" %}Statements don't cover all of {{ heading }} for: {{ f.partial | join(", ") }}.{% else %}Some accounts' statements don't cover all of them.{% endif %} Totals may be low.</p>{% endif %}
 
 <section class="card chart-card">
-  <h2>Money in and spending by month</h2>
-  {{ flow_chart }}
-  <p class="legend"><span class="key s-in"></span>Money in <span class="key s-out"></span>Spending <span class="key s-net line"></span>Saved (money in &minus; spending)
+  <h2>{% if view == "year" %}{{ year }} month by month{% else %}Money in and spending by month{% endif %}</h2>
+  {{ chart }}
+  <p class="legend"><span class="key s-in"></span>Money in <span class="key s-out"></span>Spending <span class="key s-save"></span>Into savings <span class="key s-net line"></span>Saved (money in &minus; spending)
     {% if any_partial %}<span class="muted">&middot; * partial month (statements don't cover all of it)</span>{% endif %}
-    {% if a.provisional_rows %}<span class="muted">&middot; (log): no statements yet, from your spending log</span>{% endif %}</p>
-  <details><summary>Show as a table: money in, spending and saved for each month</summary>
+    {% if a.provisional_rows %}<span class="muted">&middot; (log): no statements yet, from your spending log</span>{% endif %}
+    {% if view == "month" %}<span class="muted">&middot; click a month below to switch to it</span>{% endif %}</p>
+  {% set table %}
     <table><thead><tr><th>Month</th><th class="num">Money in</th><th class="num">Spending</th><th class="num">Saved</th><th class="num">Into savings</th><th>Note</th></tr></thead>
-    <tbody>{% for m in shown | reverse %}{% set x = a.flows[m] %}<tr><td><a href="{{ url_for('cashflow', month=m) }}">{{ m }}</a></td>
+    <tbody>{% for m in (shown if view == "year" else shown | reverse) %}{% set x = a.flows[m] %}<tr{% if m == month %} class="current"{% endif %}><td><a href="{{ url_for('cashflow', month=m) }}">{{ month_name(m) }}</a></td>
       <td class="num in">{{ x.income | money }}</td><td class="num out">{{ x.spending | money }}</td><td class="num">{{ x.net | flow }}</td><td class="num muted">{{ x.to_savings | flow }}</td>
-      <td class="muted">{% if x.provisional %}in progress: from your spending log{% elif x.partial %}partial: {{ x.partial | join(", ") }}{% endif %}</td></tr>{% endfor %}</tbody></table>
-  </details>
+      <td class="muted">{% if x.provisional %}in progress: from your spending log{% elif x.partial %}partial: {{ x.partial | join(", ") }}{% endif %}</td></tr>{% endfor %}</tbody>
+    {% if view == "year" %}<tfoot><tr><th>Total</th><th class="num">{{ tot.income | money }}</th><th class="num">{{ tot.spending | money }}</th>
+      <th class="num">{{ tot.net | flow }}</th><th class="num">{{ tot.to_savings | flow }}</th><th></th></tr></tfoot>{% endif %}</table>
+  {% endset %}
+  {% if view == "year" %}{{ table }}{% else %}<details><summary>Show as a table: money in, spending and saved for each month</summary>{{ table }}</details>{% endif %}
 </section>
 <p class="muted">Money moving between your own accounts (card payments, transfers) isn't spending, so a card purchase counts
    once: when you make it. Refunds reduce spending. <strong>Saved</strong> is money in minus spending:
@@ -44,27 +66,58 @@
    <a href="{{ url_for('accounts') }}">savings accounts</a> (or categorized as savings or investment); the rest is the
    change in your everyday accounts, negative when savings transfers were bigger than the surplus.</p>
 
-<h2 id="categories">Where {{ month }}'s money went</h2>
+<h2 id="categories">Where {{ heading }}'s money went</h2>
 <datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
 {% if cats %}
-<p class="muted">Click a category to see its charges. If one is in the wrong category, type the right one and choose
+<p class="muted">Click a category to see its charges. Under each description is the merchant it's grouped under, with
+   how many transactions it has. If a charge is in the wrong category, type the right one and choose
    <strong>This one</strong> (just that charge) or <strong>Merchant (n)</strong> (all n transactions from the merchant,
    and future ones).</p>
 <div class="ycats">
+  {% if view == "month" %}
   <div class="ycat-head cf-head" aria-hidden="true"><span>Category</span><span>Share</span><span class="num">Spent</span><span class="num">Typical</span></div>
+  {% else %}
+  <div class="ycat-head" aria-hidden="true"><span>Category</span><span class="num">Total</span><span class="num">Per month</span><span class="num">Months</span><span>Share</span></div>
+  {% endif %}
   {% for c in cats %}
-  <details class="ycat cf-cat" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}>
-    <summary><span class="name">{{ c.name }}</span><span class="share">{{ c.meter }}</span>
-      <span class="num">{{ c.spent | money }}</span>
+  <details class="ycat{{ ' cf-cat' if view == 'month' }}" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}>
+    {% if view == "month" %}
+    <summary><span class="name">{{ c.name }}</span><span class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></span>
+      <span class="num">{{ c.total | money }}</span>
       <span class="num muted">{% if c.typical is not none %}{{ c.typical | money }}{% else %}&mdash;{% endif %}</span></summary>
-    {{ charges(c["items"], 0 - c.spent, url_for('cashflow', month=month, open=c.name) ~ "#cat-" ~ c.slug) }}
+    {% else %}
+    <summary><span class="name">{{ c.name }}</span><span class="num">{{ c.total | money }}</span>
+      <span class="num muted">{{ c.per_month | money }}</span><span class="num muted">{{ c.months }} of {{ n }}</span>
+      <span class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></span></summary>
+    {% endif %}
+    {{ charges(c["items"], 0 - c.total, url_for('cashflow', open=c.name, **place) ~ "#cat-" ~ c.slug) }}
   </details>
   {% endfor %}
 </div>
-{% else %}<p class="muted">No spending this month.</p>{% endif %}
-<p class="muted">{{ (f.coverage * 100) | round | int }}% of this month's spending has a category. "Typical" is the median of
-   earlier months that are at least 70% categorized.</p>
+<p class="muted">{{ coverage }}% of {{ "this month's" if view == "month" else "the year's" }} spending has a category.
+  {% if view == "month" %}"Typical" is the median of earlier months that are at least 70% categorized.{% else %}Per month is the total divided by {{ n }} month{{ "s" if n != 1 }}.{% endif %}
+  {% if uncategorized_total %}{{ uncategorized_total | money }} has no category yet: <a href="{{ url_for('categories_page') }}#uncategorized">categorize it</a>.{% endif %}</p>
+{% else %}<p class="muted">No spending in {{ heading }}.</p>{% endif %}
 
+{% if money_in %}
+<h2 id="money-in">Money in by category</h2>
+<p class="muted">Click a category to see the deposits behind it and fix any that are wrong, the same way as spending.
+   Money moving between your own accounts isn't money in: if a deposit is really a transfer, change it to
+   <strong>Not spending</strong>.</p>
+<div class="ycats">
+  <div class="ycat-head in-head" aria-hidden="true"><span>Category</span><span class="num">Total</span><span class="num">Entries</span><span>Share</span></div>
+  {% for c in money_in %}
+  <details class="ycat in-cat" id="in-{{ c.slug }}"{{ " open" if opened == "in:" ~ c.name }}>
+    <summary><span class="name">{{ c.name }}</span><span class="num in">{{ c.total | money }}</span>
+      <span class="num muted">{{ c["items"] | length }}</span>
+      <span class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></span></summary>
+    {{ charges(c["items"], c.total, url_for('cashflow', open="in:" ~ c.name, **place) ~ "#in-" ~ c.slug) }}
+  </details>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if view == "month" %}
 {% if uncategorized %}
 <h2>Give these merchants a category</h2>
 <p class="muted">Biggest uncategorized spending in the last 3 months. A category you choose applies to every past and
@@ -85,7 +138,7 @@
 {% endif %}
 
 {% if f.provisional %}
-<h2>Largest entries in your spending log for {{ month }}</h2>
+<h2>Largest entries in your spending log for {{ heading }}</h2>
 <table class="txns">
   <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Amount</th></tr></thead>
   <tbody>{% for s in log_rows %}<tr><td class="nowrap">{% if s.day_known %}{{ s.entry_date }}{% else %}{{ month }} (monthly){% endif %}</td>
@@ -93,7 +146,7 @@
   {% else %}<tr><td colspan="4" class="muted">No spending entries.</td></tr>{% endfor %}</tbody>
 </table>
 {% else %}
-<h2>Largest transactions in {{ month }}</h2>
+<h2>Largest transactions in {{ heading }}</h2>
 <table class="txns">
   <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead>
   <tbody>{% for t in largest %}<tr><td class="nowrap">{{ t.posted }}</td><td>{% if t.label %}<strong>{{ t.label }}</strong><br><span class="muted">{{ t.description }}</span>{% else %}{{ t.description }}{% endif %}<br><span class="muted">{{ t.account }}</span></td>
@@ -110,5 +163,6 @@
   <p class="muted">From each statement's closing balance (the last known balance carries forward). Accounts that aren't
      imported aren't included.</p>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}

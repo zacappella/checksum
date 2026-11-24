@@ -80,34 +80,39 @@ class TestPages(PagesBase):
         self.assertIn(">Savings<", self.get("/accounts")[1])
         self.assertIn('<option value="1" selected>', self.get(f"/accounts/{chk.id}")[1])
 
-    def test_year_page(self):
-        code, html = self.get("/year")
+    def test_year_view(self):
+        code, html = self.get("/cashflow", view="year")
         self.assertEqual(code, 200)
-        self.assertIn("Year <span class=\"muted-h\">2026</span>", html)
+        self.assertIn("Cash flow <span class=\"muted-h\">2026</span>", html)
+        self.assertIn('<a href="/cashflow?view=year&amp;year=2026" aria-current="page">Year</a>', html)
+        self.assertIn('<a href="/cashflow?month=2026-10">Month</a>', html)  # back to the year's latest month
         self.assertIn("$20,000.00</strong><span>money in", html)  # 4 x 5,000 payroll
-        self.assertIn("Spending by category", html)
+        self.assertIn("Where 2026's money went", html)
         self.assertIn('<span class="name">Groceries</span>', html)
         self.assertIn("2026-07", html)
-        self.assertEqual(self.get("/year", year="1999")[0], 404)
+        self.assertEqual(self.get("/cashflow", view="year", year="1999")[0], 404)
+        # The old Year page's links still work.
+        r = self.client.get("/year?year=2026&open=Groceries")
+        self.assertEqual((r.status_code, r.headers["Location"]), (301, "/cashflow?view=year&year=2026&open=Groceries"))
         self.assertIn("saved", self.get("/cashflow")[1])
 
     def test_categories_open_to_their_charges_and_fix_them(self):
-        html = self.get("/year")[1]
+        html = self.get("/cashflow", view="year")[1]
         groceries = html.split('id="cat-groceries"')[1].split("</details>")[0]
         self.assertEqual(groceries.count('<td class="nowrap">'), 4)  # July to October
         self.assertIn("-$1,050.00", groceries)  # the entries add up to the total
         self.assertIn('<span class="pill src">set for the merchant</span>', groceries)
         self.assertIn('<span class="merchant">Grocer</span>', groceries)
         self.assertIn(">Merchant (4)</button>", groceries)
-        self.assertIn('value="/year?year=2026&amp;open=Groceries#cat-groceries"', groceries)
+        self.assertIn('value="/cashflow?open=Groceries&amp;view=year&amp;year=2026#cat-groceries"', groceries)
         self.assertNotIn('id="cat-groceries" open', html)
-        self.assertIn('id="cat-groceries" open', self.get("/year", open="Groceries")[1])
+        self.assertIn('id="cat-groceries" open', self.get("/cashflow", view="year", open="Groceries")[1])
         with Store(self.db) as st:
             txn = st.conn.execute("SELECT id FROM bank_txns WHERE description='MYSTERY SHOP' LIMIT 1").fetchone()["id"]
         r = self.post("/transactions/category", {"txn": str(txn), "category": "Hobbies",
-                                                 "next": "/year?year=2026&open=Hobbies#cat-hobbies"})
-        self.assertEqual(r.headers["Location"], "/year?year=2026&open=Hobbies#cat-hobbies")
-        html = self.get("/year", open="Hobbies")[1]
+                                                 "next": "/cashflow?view=year&year=2026&open=Hobbies#cat-hobbies"})
+        self.assertEqual(r.headers["Location"], "/cashflow?view=year&year=2026&open=Hobbies#cat-hobbies")
+        html = self.get("/cashflow", view="year", open="Hobbies")[1]
         hobbies = html.split('id="cat-hobbies" open')[1].split("</details>")[0]
         self.assertIn("MYSTERY SHOP", hobbies)
         uncategorized = html.split('id="cat-uncategorized"')[1].split("</details>")[0]
@@ -115,16 +120,16 @@ class TestPages(PagesBase):
         self.assertIn("set on this charge", hobbies)
 
     def test_money_in_opens_and_can_be_fixed(self):
-        html = self.get("/year")[1]
+        html = self.get("/cashflow", view="year")[1]
         block = html.split('id="in-income"')[1].split("</details>")[0]
         self.assertEqual(block.count('<td class="nowrap">'), 4)  # the four paychecks
         self.assertIn("+$20,000.00", block)
         with Store(self.db) as st:
             pay = st.conn.execute("SELECT id FROM bank_txns WHERE description='PAYROLL' LIMIT 1").fetchone()["id"]
         r = self.post("/transactions/category", {"txn": str(pay), "category": "Salary",
-                                                 "next": "/year?year=2026&open=in:Salary#in-salary"})
-        self.assertEqual(r.headers["Location"], "/year?year=2026&open=in:Salary#in-salary")
-        html = self.get("/year", open="in:Salary")[1]
+                                                 "next": "/cashflow?view=year&year=2026&open=in:Salary#in-salary"})
+        self.assertEqual(r.headers["Location"], "/cashflow?view=year&year=2026&open=in:Salary#in-salary")
+        html = self.get("/cashflow", view="year", open="in:Salary")[1]
         self.assertIn('id="in-salary" open', html)
         self.assertIn("+$5,000.00", html.split('id="in-salary"')[1].split("</details>")[0])
 
@@ -133,7 +138,8 @@ class TestPages(PagesBase):
             st.conn.execute("DELETE FROM bank_txns")
             st.conn.execute("DELETE FROM statements")
             st.conn.commit()
-        self.assertIn("Nothing to show yet", self.get("/year")[1])
+        self.assertIn("Nothing to show yet", self.get("/cashflow", view="year")[1])
+        self.assertIn("Nothing to show yet", self.get("/cashflow")[1])
 
 
 if __name__ == "__main__":

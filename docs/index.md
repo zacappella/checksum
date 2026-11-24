@@ -37,7 +37,7 @@ browser, and sends nothing anywhere.
     Cash flow by month, spending by category compared with a typical month, recurring charges you can name, and
     rule-based ideas for spending less. Categories are cleaned up and filled in from statement descriptions, so a typo
     in the spreadsheet doesn't split a category. [Cash flow](guide/cash-flow.md) · [Trends](guide/trends.md) ·
-    [Insights](guide/insights.md) · [Categories](guide/categories.md) · [Year](guide/year.md)
+    [Insights](guide/insights.md) · [Categories](guide/categories.md)
 
 </div>
 

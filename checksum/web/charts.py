@@ -41,9 +41,11 @@ def _attr(v: float) -> str:
 
 
 def bars(labels: list[str], series: list[tuple[str, str, list[int | None]]], *, line: tuple[str, str, list[int]] | None = None,
-         marks: set[int] | None = None, title: str = "", height: int = 240, width: int = 760) -> Markup:
+         marks: set[int] | None = None, highlight: int | None = None, title: str = "", height: int = 240,
+         width: int = 760) -> Markup:
     """Grouped bars per label (e.g. income and spending per month), optional line overlay (e.g. net).
-    marks: indexes of labels to flag (drawn with a dashed outline, e.g. partial months)."""
+    marks: indexes of labels to flag (drawn with a dashed outline, e.g. partial months).
+    highlight: the index of the label being looked at (shaded behind its bars, label in bold)."""
     pad_l, pad_r, pad_t, pad_b = 56, 12, 14, 30
     vals = [v for _, _, vs in series for v in vs if v is not None] + ([v for v in line[2]] if line else []) + [0]
     lo, hi = min(vals), max(vals)
@@ -63,6 +65,9 @@ def bars(labels: list[str], series: list[tuple[str, str, list[int | None]]], *, 
     out.append(f'<line class="zero" x1="{pad_l}" x2="{width - pad_r}" y1="{_attr(y(0))}" y2="{_attr(y(0))}"/>')
     for i, lab in enumerate(labels):
         gx = pad_l + i * group + (group - bw * len(series)) / 2
+        if i == highlight:
+            out.append(f'<rect class="hl" x="{_attr(pad_l + i * group + 1)}" y="{pad_t - 6}" width="{_attr(group - 2)}" '
+                       f'height="{ih + 6}" rx="8"/>')
         if marks and i in marks:
             out.append(f'<rect class="mark" x="{_attr(pad_l + i * group + 2)}" y="{pad_t}" width="{_attr(group - 4)}" height="{ih}" rx="6"/>')
         for j, (name, css, vs) in enumerate(series):
@@ -72,7 +77,7 @@ def bars(labels: list[str], series: list[tuple[str, str, list[int | None]]], *, 
             top, bot = sorted((y(v), y(0)))
             out.append(f'<rect class="bar {css}" x="{_attr(gx + j * bw)}" y="{_attr(top)}" width="{_attr(bw - 2)}" '
                        f'height="{_attr(max(bot - top, 1))}" rx="3"><title>{escape(lab)} · {escape(name)}: {escape(money(v))}</title></rect>')
-        out.append(f'<text class="axis" x="{_attr(pad_l + i * group + group / 2)}" y="{height - 9}" text-anchor="middle">'
+        out.append(f'<text class="axis{" hl-label" if i == highlight else ""}" x="{_attr(pad_l + i * group + group / 2)}" y="{height - 9}" text-anchor="middle">'
                    f'{escape(lab)}{"*" if marks and i in marks else ""}</text>')
     if line:
         name, css, vs = line

@@ -261,12 +261,14 @@ class TestInProgressPages(Base):
 
     def test_cash_flow_and_trends_use_the_spending_log(self):
         html = self.client.get("/cashflow").get_data(as_text=True)
-        self.assertIn("Cash flow <span class=\"muted-h\">2026-04</span>", html)
-        self.assertIn("<strong>In progress.</strong> No statements cover 2026-04 yet", html)
+        self.assertIn("Cash flow <span class=\"muted-h\">April 2026</span>", html)
+        self.assertIn("<strong>In progress.</strong> No statements cover April 2026 yet", html)
         self.assertIn("Apr (log)", html)
         self.assertIn("<strong>$2,000.00</strong><span>money in</span>", html)
         self.assertIn("<strong>$1,235.00</strong><span>spending</span>", html)  # 1200 + 55 - 20 refund
-        self.assertIn("Largest entries in your spending log for 2026-04", html)
+        self.assertIn("Largest entries in your spending log for April 2026", html)
+        year = self.client.get("/cashflow?view=year").get_data(as_text=True)  # a year with a month in progress
+        self.assertIn("Includes April 2026 from your spending log.", year)
         self.assertIn("Landlord", html)
         self.assertNotIn("Partial month.", html)
         trends = self.client.get("/trends").get_data(as_text=True)

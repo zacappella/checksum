@@ -26,7 +26,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 PAGES = [
     ("overview", "/", 1500),
     ("cashflow", "/cashflow?month=2026-10&open=Groceries", 3300),
-    ("year", "/year?open=Car", 3200),
+    ("cashflow-year", "/cashflow?view=year&open=Car", 3400),
     ("trends", "/trends", 3600),
     ("insights", "/insights", 2100),
     ("categories", "/categories", 2300),

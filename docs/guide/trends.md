@@ -20,7 +20,8 @@ Changes above 20% are highlighted.
       a one-off purchase or a category you rarely use. Worth a look: it's either expected or miscategorized.
     - **New**: the same, under $50.
     - **No history**: not enough well-categorized earlier months to work out a typical month.
-- Click a category to open its charges on the [Year](year.md) page, where you can fix any in the wrong category.
+- Click a category to open its charges for the month on [Cash flow](cash-flow.md#charges), where you can fix any in
+  the wrong category.
 - A month with no statements yet is shown from your **spending log** (its pill says *from your log*). It's compared
   with typical like any month, but never counts toward typical itself, and neither do months with no spending at all.
 
