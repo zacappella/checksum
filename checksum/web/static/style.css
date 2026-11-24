@@ -297,6 +297,31 @@ table.cats .share { width: 38%; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .5rem .7rem; }
 .assign-row .who { font-weight: 650; overflow-wrap: anywhere; }
 .assign-row input { max-width: none; }
+/* year: categories that open to show their charges */
+.ycats { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.ycat-head, .ycat > summary { display: grid; grid-template-columns: minmax(9rem, 1.4fr) 7.5rem 7rem 5.5rem minmax(9rem, 1.6fr);
+  gap: .8rem; align-items: center; }
+.ycat-head { padding: 0 1.05rem; color: var(--muted); font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+details.ycat { margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+details.ycat[open] { padding-bottom: 0; }
+.ycat > summary { cursor: pointer; padding: .6rem 1rem; list-style: none; font-variant-numeric: tabular-nums; font-weight: 500; }
+.ycat > summary::before { content: none; }
+.ycat > summary::-webkit-details-marker { display: none; }
+.ycat > summary .name { font-weight: 700; }
+.ycat > summary .name::before { content: "›"; display: inline-block; width: 1em; color: var(--accent); font-size: 1.15rem;
+  line-height: 1; transition: transform .15s; }
+.ycat[open] > summary .name::before { transform: rotate(90deg); }
+.ycat > summary:hover { background: var(--surface-2); border-radius: var(--radius-sm); }
+.ycat .share { display: flex; align-items: center; gap: .5rem; }
+.ycat .share svg { flex: 1; }
+.ytxns { margin: 0 .6rem .8rem; width: calc(100% - 1.2rem); box-shadow: none; }
+.ytxns td:nth-child(2) { min-width: 12rem; }
+.ytxns td:last-child { width: 1%; }
+.ytxns .pill.src { margin: 0 0 .3rem; }
+.ytxns .cat-form { flex-wrap: nowrap; }
+.ytxns .cat-form input { width: 7.5rem; }
+details.ycat[open] { overflow-x: auto; }
+.pill.src { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); font-weight: 600; display: inline-block; margin-bottom: .3rem; }
 /* categories */
 .merge-row { grid-template-columns: minmax(10rem, 1fr) minmax(9rem, 14rem) auto; }
 .merge-row .buttons { flex-wrap: nowrap; }
@@ -319,6 +344,10 @@ table.cats .share { width: 38%; }
   .assign-row input { grid-column: 1; } .assign-row button { grid-column: 2; }
   .merge-row { grid-template-columns: 1fr; } .merge-row .buttons { grid-column: 1; }
   .cat-form { flex-wrap: wrap; } .cat-form input { width: 100%; }
+  .ycat-head { display: none; }
+  .ycat > summary { grid-template-columns: 1fr auto; } .ycat > summary > :nth-child(3), .ycat > summary > :nth-child(4) { display: none; }
+  .ycat > summary .share { grid-column: 1 / -1; }
+  .ytxns { display: block; overflow-x: auto; }
   table.cats .share { width: 30%; }
 }
 /* recurring charges */

@@ -322,7 +322,19 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             spent.update(f.by_category)
             income.update(f.income_by)
         n = len(ms)
-        cats = [dict(name=c, total=v, per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
+        # What makes up each category's total: statement transactions, or spending-log rows in months in progress.
+        items: dict[str, list] = {}
+        for t in a.txns:
+            if t.month in ms and not a.flows[t.month].provisional and t.flow in ("spending", "refund"):
+                items.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
+        for m in (m for m in ms if a.flows[m].provisional):
+            for s in a.provisional_rows.get(m, []):
+                cat = a.categorizer.canonical(s.category)
+                if not analytics.not_spending(cat) and (s.amount_cents < 0 or "refund" in cat.lower()):
+                    items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
+        for v in items.values():
+            v.sort(key=lambda x: (x["date"], x["amount"]))
+        cats = [dict(name=c, total=v, items=items.get(c, []), slug=re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-") or "x", per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
                      months=sum(1 for f in fl if f.by_category.get(c)),
                      meter=charts.meter(max(v, 0), max(tot["spending"], 1),
                                         css="s-out" if c != analytics.UNCATEGORIZED else "s-muted", label=f"{c}: {charts.money(v)}"))
@@ -334,6 +346,9 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                             title=f"Money in, spending and saved by month, {year}")
         pct = lambda v: round(v * 100 / tot["income"], 1) if tot["income"] > 0 else None
         return render_template("year.html", a=a, year=year, years=years, months=ms, tot=tot, cats=cats,
+                               opened=request.args.get("open"), categories=category_choices(a),
+                               sources=dict(txn="set on this charge", yours="set for the merchant", sheet="spending log",
+                                            learned="learned", rule="rule", none="none"),
                                income=[(c, v) for c, v in income.most_common() if v], chart=chart, n=n,
                                saved_rate=pct(tot["saved"]), net_rate=pct(tot["net"]),
                                provisional=[m for m in ms if a.flows[m].provisional],

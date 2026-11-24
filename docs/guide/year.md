@@ -13,8 +13,24 @@ and money in per category. Choose another year at the top when your data spans m
   its [Cash flow](cash-flow.md) page.
 - **Spending by category**: each category's total for the year, the total divided by the number of months shown,
   how many months it appears in, and its share of the year's spending. Refunds reduce their category, so a category
-  can be slightly negative.
+  can be slightly negative. **Click a category** to open the charges behind it (see below).
 - **Money in by category**: salary, refunds to a bank account, reimbursements and so on.
+
+## Checking a category's charges
+
+An open category lists every charge in it for the year: date, description (with the name you gave a recurring
+charge, and the spreadsheet vendor it was matched to), account, amount, and where its category came from (*spending
+log*, *learned*, *rule*, *set for the merchant*, *set on this charge*). The entries add up to the category's total.
+
+If a charge is in the wrong category, type the right one (your categories are suggested) and choose:
+
+- **This one** to change just that charge;
+- **Merchant** to change every charge from that merchant, past and future.
+
+The page reloads with the same category open. A month in progress lists its spreadsheet rows instead (marked
+*Spending log*); change those in the spreadsheet, since there's no statement transaction yet.
+
+## Rules
 
 The figures follow the same rules as Cash flow: money moving between your own accounts isn't spending, a card
 purchase counts once, when it's made, and money moved into your savings accounts is **saved** (see

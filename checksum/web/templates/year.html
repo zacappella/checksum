@@ -39,14 +39,50 @@
     <th class="num">{{ tot.saved | flow }}</th><th class="num">{{ tot.net | flow }}</th><th></th></tr></tfoot></table>
 </section>
 
-<h2>Spending by category</h2>
+<h2 id="categories">Spending by category</h2>
 {% if cats %}
-<table class="cats">
-  <thead><tr><th>Category</th><th class="num">Total</th><th class="num">Per month</th><th class="num">Months</th><th class="share">Share</th></tr></thead>
-  <tbody>{% for c in cats %}<tr><td><strong>{{ c.name }}</strong></td><td class="num">{{ c.total | money }}</td>
-    <td class="num muted">{{ c.per_month | money }}</td><td class="num muted">{{ c.months }} of {{ n }}</td>
-    <td class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></td></tr>{% endfor %}</tbody>
-</table>
+<p class="muted">Click a category to see the charges behind it. If one is in the wrong category, type the right one and
+   choose <strong>This one</strong> (just that charge) or <strong>Merchant</strong> (every charge from the merchant,
+   past and future).</p>
+<datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+<div class="ycats">
+  <div class="ycat-head" aria-hidden="true"><span>Category</span><span class="num">Total</span><span class="num">Per month</span>
+    <span class="num">Months</span><span>Share</span></div>
+  {% for c in cats %}
+  <details class="ycat" id="cat-{{ c.slug }}"{{ " open" if opened == c.name }}>
+    <summary><span class="name">{{ c.name }}</span><span class="num">{{ c.total | money }}</span>
+      <span class="num muted">{{ c.per_month | money }}</span><span class="num muted">{{ c.months }} of {{ n }}</span>
+      <span class="share">{{ c.meter }} <span class="muted">{{ c.share }}%</span></span></summary>
+    {% set back = url_for('year_page', year=year, open=c.name) ~ "#cat-" ~ c.slug %}
+    <table class="txns ytxns">
+      <thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr></thead>
+      <tbody>{% for i in c["items"] %}{% if i.txn %}{% set t = i.txn %}<tr>
+        <td class="nowrap">{{ t.posted }}</td>
+        <td>{% if t.label %}<strong>{{ t.label }}</strong> &middot; {% endif %}{{ t.description }}
+          {% if t.sheet_links %}<br><span class="muted small">logged as {{ t.sheet_links[0][0] }}</span>{% endif %}</td>
+        <td class="muted">{{ t.account }}</td>
+        <td class="num {{ 'out' if t.amount_cents < 0 else 'in' }}">{{ t.amount_cents | flow }}</td>
+        <td><span class="pill src">{{ sources[t.category_source] }}</span>
+          <form class="cat-form" method="post" action="{{ url_for('txn_category') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="txn" value="{{ t.id }}"><input type="hidden" name="merchant" value="{{ t.merchant }}">
+          <input type="hidden" name="next" value="{{ back }}">
+          <input name="category" list="cat-choices" required maxlength="40" placeholder="Change to" aria-label="New category for {{ t.description }} on {{ t.posted }}">
+          <button type="submit" class="secondary">This one</button>
+          <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}">Merchant</button>
+        </form></td></tr>
+      {% else %}{% set s = i.row %}<tr>
+        <td class="nowrap">{% if s.day_known %}{{ s.entry_date }}{% else %}{{ s.entry_date.strftime("%Y-%m") }} (monthly){% endif %}</td>
+        <td>{{ s.vendor }}</td><td class="muted">Spending log ({{ s.tab }})</td>
+        <td class="num {{ 'out' if s.amount_cents < 0 else 'in' }}">{{ s.amount_cents | flow }}</td>
+        <td class="muted small">No statement yet: change it in your spreadsheet.</td></tr>
+      {% endif %}{% endfor %}</tbody>
+      <tfoot><tr><th colspan="3">{{ c["items"] | length }} entr{{ "y" if c["items"] | length == 1 else "ies" }}</th>
+        <th class="num">{{ (0 - c.total) | flow }}</th><th></th></tr></tfoot>
+    </table>
+  </details>
+  {% endfor %}
+</div>
 <p class="muted">Per month is the total divided by {{ n }} month{{ "s" if n != 1 }}.{% if uncategorized %}
    {{ uncategorized | money }} has no category yet: <a href="{{ url_for('categories_page') }}#uncategorized">categorize it</a>.{% endif %}</p>
 {% else %}

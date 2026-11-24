@@ -86,10 +86,29 @@ class TestPages(PagesBase):
         self.assertIn("Year <span class=\"muted-h\">2026</span>", html)
         self.assertIn("$20,000.00</strong><span>money in", html)  # 4 x 5,000 payroll
         self.assertIn("Spending by category", html)
-        self.assertIn("<strong>Groceries</strong>", html)
+        self.assertIn('<span class="name">Groceries</span>', html)
         self.assertIn("2026-07", html)
         self.assertEqual(self.get("/year", year="1999")[0], 404)
         self.assertIn("saved", self.get("/cashflow")[1])
+
+    def test_categories_open_to_their_charges_and_fix_them(self):
+        html = self.get("/year")[1]
+        groceries = html.split('id="cat-groceries"')[1].split("</details>")[0]
+        self.assertEqual(groceries.count('<td class="nowrap">'), 4)  # July to October
+        self.assertIn("-$1,050.00", groceries)  # the entries add up to the total
+        self.assertIn('<span class="pill src">set for the merchant</span>', groceries)
+        self.assertIn('value="/year?year=2026&amp;open=Groceries#cat-groceries"', groceries)
+        self.assertNotIn('id="cat-groceries" open', html)
+        self.assertIn('id="cat-groceries" open', self.get("/year", open="Groceries")[1])
+        with Store(self.db) as st:
+            txn = st.conn.execute("SELECT id FROM bank_txns WHERE description='MYSTERY SHOP' LIMIT 1").fetchone()["id"]
+        r = self.post("/transactions/category", {"txn": str(txn), "category": "Hobbies",
+                                                 "next": "/year?year=2026&open=Hobbies#cat-hobbies"})
+        self.assertEqual(r.headers["Location"], "/year?year=2026&open=Hobbies#cat-hobbies")
+        html = self.get("/year", open="Hobbies")[1]
+        hobbies = html.split('id="cat-hobbies" open')[1].split("</details>")[0]
+        self.assertIn("MYSTERY SHOP", hobbies)
+        self.assertIn("set on this charge", hobbies)
 
     def test_year_page_empty(self):
         with Store(self.db) as st:
