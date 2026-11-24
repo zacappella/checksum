@@ -34,6 +34,7 @@ nav = [
     { "Architecture" = "development/architecture.md" },
     { "How the numbers are made" = "development/algorithms.md" },
     { "Working on Checksum" = "development/contributing.md" },
+    { "Legacy: sandbox sync tools" = "development/sandbox-sync-tools.md" },
   ] },
 ]
 

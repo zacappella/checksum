@@ -1,7 +1,7 @@
 # Roadmap: Checksum (personal finance verifier)
 
 _Last updated: 2026-11-23. Update this file at the end of every session._
-_Claude has no memory between sessions: start a new session by uploading this file (and the project tarball) and saying "continue from ROADMAP.md"._
+_Claude Code works directly in this repository; start a session by asking it to continue from ROADMAP.md._
 
 ## Goal
 Checksum is a local web app that (1) ingests financial data, (2) **verifies that the Google Sheets manual spending log matches real bank activity** (the main QC goal), and (3) analyzes spending history to find ways to save.
@@ -45,7 +45,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 - [x] Spending-log reader: CSV folder + read-only Google source; Google-style CSV names (`Spreadsheet - Tab`); separate income column (`Payment`); `-` amounts; `Monthly` rows (dated the 1st, `day_known` = false); summary rows skipped. Real Sep/Oct tabs: 0 errors, totals match the sheet's own summary rows.
 - [x] Spending-log **Issues** queue: errors and warnings with context (duplicate pairs side by side, bank transactions of the same amount nearby); decisions Not an issue / Needs fixing / undo, persisted across syncs; fixed items detected.
 - [x] Web UI: **Overview** home (needs attention: open issues, missing statements, balance hand-off mismatches, accounts without statements, stale/failed sync; balances; getting-started checklist), **Review** (one month across accounts, filter, search), Spending log, Accounts (edit), Import (folder + single statement). `serve --reload` for development.
-- [x] Helper scripts: `apply_drop.py`, `prompt-prep.py`, `integrity.py` (patch workflow when no direct repo access).
+- [x] ~~Helper scripts: `apply_drop.py`, `prompt-prep.py`, `integrity.py`~~ (retired 2026-11-23 with direct repo access; documented in docs/development/sandbox-sync-tools.md).
 - Tests: synthetic fixtures only.
 
 - [x] **Reconciler + Reconcile page** (`checksum/reconcile.py`, `/reconcile`; design below): exact, split-charge and amount-differs matching across all synced months; transfers, card payments, reversals and dividends set aside; findings reviewable (Not an issue / Other account / Needs fixing, fixed detection); open findings on the Overview. On real data (Oct 2026): 54 matched, 2 amount differs, 7 only in statements, 50 only in the sheet (mostly the partner's accounts, not imported), 21 set aside. Configurable via `[reconcile]` in config.toml.
@@ -81,9 +81,7 @@ Reconciliation notes: optimal assignment (e.g. `scipy.optimize.linear_sum_assign
 
 ## Working agreement
 - **Documentation is part of every change** (decided 2026-11-23): `docs/` (Markdown, built with Zensical) must describe what the app does. A change to pages, fields, rules/thresholds, commands, settings or the schema updates the matching docs page (see docs/development/contributing.md "Keep it current"); visible UI changes retake screenshots from demo data (`scripts/seed_demo.py`, `scripts/docs_screenshots.py`). Docs never contain real names, institutions, amounts or account numbers.
-- When the session is linked to the user's Mac (Claude desktop app, folder granted), Claude can read and write the repo directly; otherwise the patch workflow below applies. Either way, Claude cannot see git history/status unless it has a shell on the device, so verify with `integrity.py` and commit yourself.
-- With the desktop app linked (current setup), Claude works in the repo directly and runs the tests and the real app; the patch workflow is only a fallback.
-- Without a link: Claude has no access to the local repo (and Claude Code is a paid product, which conflicts with the free-only goal). Session start: run `python3 scripts/prompt-prep.py`, upload the snapshot, paste the prompt. Session end: Claude delivers a **git patch** (or full tarball) against the snapshot's commit; Claude states the expected integrity digest of the final tree; the user runs `python3 scripts/apply_drop.py`, `git add -A`, `python3 scripts/integrity.py verify <digest>`, reviews `git diff`, runs tests, commits. On a failed verify, paste `integrity.py manifest` into the chat for a file-level diff.
+- Claude Code (Pro plan, desktop app) works directly in the repository: it edits, runs the tests and the real app, and commits and pushes to `main` when asked. The free-plan snapshot/patch workflow (`prompt-prep.py`, `apply_drop.py`, `integrity.py`) is retired (2026-11-23); the scripts stay in `scripts/` and are documented in docs/development/sandbox-sync-tools.md.
 - Real statements/exports never go in the repo or in chat unredacted; fixtures are synthetic.
 
 ## Open questions

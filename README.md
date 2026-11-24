@@ -105,48 +105,7 @@ The key can only read what you shared with it, and Checksum requests the read-on
 Real statements, exports, databases, and credentials are git-ignored (see `.gitignore`).
 Keep them outside the repo and never use real data in tests or fixtures.
 
-## Applying downloaded drops (`scripts/apply_drop.py`)
-Applies a tarball or git patch downloaded from a Claude session, then deletes the download.
-Standard library only; file type is detected from content, not extension.
-
-    python3 scripts/apply_drop.py                 # newest checksum* file in ~/Downloads (asks first)
-    python3 scripts/apply_drop.py path/to/drop    # a specific file
-    python3 scripts/apply_drop.py drop --dry-run  # report only
-    # options: --dest DIR  --strip N  --force  --keep  --yes  --downloads DIR  --glob PATTERN
-
-Safety: rejects absolute/`..` paths, links, and anything under `.git/`; stages the whole archive before
-touching your tree; refuses to overwrite files with uncommitted local changes (override with `--force`);
-patches are validated with `git apply --check` first. On any failure nothing changes and the download is kept.
-Recommended flow: apply -> `git diff` -> run tests -> commit.
-
-## Starting a Claude session (`scripts/prompt-prep.py`)
-Claude can't see your machine, so each session starts with an uploaded snapshot of the repo.
-
-    python3 scripts/prompt-prep.py                 # snapshot HEAD -> ~/Downloads, print a ready-to-paste prompt
-    python3 scripts/prompt-prep.py --task "..."    # say what you want done (default: first unblocked ROADMAP item)
-    python3 scripts/prompt-prep.py --wip           # also include uncommitted tracked changes as a diff
-    python3 scripts/prompt-prep.py -n              # run all checks only
-    # options: --repo DIR  --out DIR  --copy  --prune  --allow-dirty  --allow-sensitive
-
-It uses `git archive` (tracked files only, so git-ignored data can't leak), then scans the finished archive for
-sensitive file types, credential files, private keys, API tokens, and Luhn-valid card numbers, and refuses to
-produce a snapshot if it finds any (findings never print the secret). Snapshots are named `snap-<repo>-<sha>.tar.gz`
-so they can never match `apply_drop.py`'s `checksum*` auto-discovery. Full loop:
-`prompt-prep` -> upload + paste prompt -> receive patch -> `apply_drop` -> `git diff` -> tests -> commit.
-
-## Checking for drift (`scripts/integrity.py`)
-Detects when your repo and Claude's copy have diverged (patch not applied, applied twice, local edits).
-Both sides fingerprint the project with this same script; equal digests mean identical content.
-
-    python3 scripts/integrity.py manifest             # compact manifest (paste it to Claude, or | pbcopy)
-    python3 scripts/integrity.py verify 3f2a9c1b7d4e  # does this tree match a digest Claude gave you?
-    python3 scripts/integrity.py compare mine.txt .   # which files differ? (dir, tarball, manifest file, or - for stdin)
-    # options: --head (committed state instead of working tree)  --untracked
-
-In a git repo it fingerprints tracked files as they are in the working tree, so uncommitted edits count as drift.
-`git add -A` after applying a patch that adds files, or verification will report them missing. A pasted manifest
-re-verifies its own digest, so a truncated paste is caught. This detects accidental drift, not tampering.
-
-Typical loop: `prompt-prep` embeds the snapshot's digest in the prompt (Claude verifies the snapshot on arrival) ->
-Claude returns a patch plus the expected digest -> `apply_drop` -> `git add -A` -> `integrity verify <digest>` ->
-tests -> commit. If verify fails, paste `integrity manifest` into the chat to see exactly which files differ.
+## Legacy sandbox sync tools
+`scripts/apply_drop.py`, `scripts/prompt-prep.py` and `scripts/integrity.py` kept a Claude sandbox copy and this
+repository in sync when Claude couldn't access the repository directly. They're no longer needed; see
+`docs/development/sandbox-sync-tools.md`.
