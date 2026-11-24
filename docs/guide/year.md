@@ -15,7 +15,9 @@ and money in per category. Choose another year at the top when your data spans m
 - **Spending by category**: each category's total for the year, the total divided by the number of months shown,
   how many months it appears in, and its share of the year's spending. Refunds reduce their category, so a category
   can be slightly negative. **Click a category** to open the charges behind it (see below).
-- **Money in by category**: salary, refunds to a bank account, reimbursements and so on.
+- **Money in by category**: salary, refunds to a bank account, reimbursements and so on. These open to their
+  deposits too, with the same fixes; a deposit that's really money moving between your accounts can be changed to
+  *Not spending*.
 
 ## Checking a category's charges
 
@@ -31,7 +33,8 @@ you whether fixing the whole merchant is right.
 If a charge is in the wrong category, type the right one (your categories are suggested) and choose:
 
 - **This one** to change just that charge;
-- **Merchant (n)** to change all *n* charges from that merchant, and future ones.
+- **Merchant (n)** to change all *n* transactions from that merchant, and future ones. A merchant's category
+  applies to money in and money out alike (a payment app you both pay and receive from), and the count includes both.
 
 The page reloads with the same category open. A month in progress lists its spreadsheet rows instead (marked
 *Spending log*); change those in the spreadsheet, since there's no statement transaction yet.

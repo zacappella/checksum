@@ -48,7 +48,7 @@ account and row hash).
   similar) are excluded.
 - Negative amounts are spending; positive amounts are income on a bank account and refunds on a card.
 - **Category** priority: yours for the transaction > yours for the merchant > the matched sheet row's > learned (the
-  most common category among the merchant's sheet-matched transactions) > description rules > Uncategorized. Positive
+  most common category among the merchant's sheet-matched transactions with the same sign) > description rules > Uncategorized. Positive
   amounts on a bank account take a rule's category only when it's *Not spending*; otherwise, with no category, they're
   *Income*. See [Categories](#categories) for normalization and rules.
 - **Merchant key**: one name for every charge from one store, whatever the card network prints after the name.

@@ -332,14 +332,25 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 cat = a.categorizer.canonical(s.category)
                 if not analytics.not_spending(cat) and (s.amount_cents < 0 or "refund" in cat.lower()):
                     items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
-        for v in items.values():
+        in_items: dict[str, list] = {}  # the same for money in
+        for t in a.txns:
+            if t.month in ms and not a.flows[t.month].provisional and t.flow == "income":
+                in_items.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
+        for m in (m for m in ms if a.flows[m].provisional):
+            for s in a.provisional_rows.get(m, []):
+                cat = a.categorizer.canonical(s.category)
+                if s.amount_cents > 0 and not analytics.not_spending(cat) and "refund" not in cat.lower():
+                    in_items.setdefault(cat, []).append(dict(row=s, date=s.entry_date, amount=s.amount_cents))
+        for v in list(items.values()) + list(in_items.values()):
             v.sort(key=lambda x: (x["date"], x["amount"]))
-        # Per merchant (all time): how many charges, and in which categories, so "Merchant" says what it would change.
+        # Per merchant (all time, in and out): how many transactions, and in which categories, so "Merchant" says what
+        # it would change (a merchant's category applies to money in and out alike).
         merchants: dict[str, Counter] = {}
         for t in a.txns:
-            if t.flow in ("spending", "refund"):
+            if t.flow != "excluded" or t.category_source in ("yours", "txn"):
                 merchants.setdefault(t.merchant, Counter())[t.category] += 1
-        cats = [dict(name=c, total=v, items=items.get(c, []), slug=re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-") or "x", per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
+        slug = lambda c: re.sub(r"[^a-z0-9]+", "-", c.lower()).strip("-") or "x"
+        cats = [dict(name=c, total=v, items=items.get(c, []), slug=slug(c), per_month=v // n, share=round(v * 100 / tot["spending"], 1) if tot["spending"] > 0 else 0,
                      months=sum(1 for f in fl if f.by_category.get(c)),
                      meter=charts.meter(max(v, 0), max(tot["spending"], 1),
                                         css="s-out" if c != analytics.UNCATEGORIZED else "s-muted", label=f"{c}: {charts.money(v)}"))
@@ -355,7 +366,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                title=analytics.title,
                                sources=dict(txn="set on this charge", yours="set for the merchant", sheet="spending log",
                                             learned="learned", rule="rule", none="none"),
-                               income=[(c, v) for c, v in income.most_common() if v], chart=chart, n=n,
+                               income=[dict(name=c, total=v, items=in_items.get(c, []), slug=slug(c),
+                                            share=round(v * 100 / tot["income"], 1) if tot["income"] > 0 else 0,
+                                            meter=charts.meter(max(v, 0), max(tot["income"], 1), css="s-in", label=f"{c}: {charts.money(v)}"))
+                                       for c, v in income.most_common() if v], chart=chart, n=n,
                                saved_rate=pct(tot["net"]),
                                provisional=[m for m in ms if a.flows[m].provisional],
                                partial=[m for m in ms if a.flows[m].partial],

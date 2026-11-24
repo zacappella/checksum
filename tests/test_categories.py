@@ -101,6 +101,16 @@ class TestModel(unittest.TestCase):
         self.assertEqual(got["g"], ("Income", "none", "income"))  # money in stays income, even when a rule matches
         self.assertEqual(a.flows["2026-09"].by_category, {"Groceries": 6500, "Food": 4200, "House purchase": 800000})
 
+    def test_learned_categories_keep_to_their_direction(self):
+        bank = [dict(T(CHECKING, 2026, 9, 3, -5000, "PAYAPP SENT"), row_hash="a"),
+                dict(T(CHECKING, 2026, 9, 10, -2500, "PAYAPP SENT"), row_hash="b"),
+                dict(T(CHECKING, 2026, 9, 12, 4000, "PAYAPP SENT"), row_hash="c")]
+        sheet = [SheetRow("t|1", "Sep", 2026, 9, 2, date(2026, 9, 3), True, -5000, "Golf club", "Golf")]
+        a = build(bank, months_statements(CHECKING, months=((2026, 9),)), sheet, bank_rows(bank), [(2026, 9)])
+        got = {t.row_hash: (t.category, t.category_source) for t in a.txns}
+        self.assertEqual(got["b"], ("Golf", "learned"))  # money out learns from money out
+        self.assertEqual(got["c"], ("Income", "none"))  # a deposit from the same app isn't Golf income
+
     def test_rules_fill_statement_only_charges_and_refunds(self):
         bank = [T(CARD, 2026, 9, 3, -2500, "SUNOCO 0412"), T(CARD, 2026, 9, 4, 1000, "TST*NOODLE BAR RETURN"),
                 T(CARD, 2026, 9, 5, -900, "MYSTERY SHOP")]

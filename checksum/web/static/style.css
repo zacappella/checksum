@@ -313,6 +313,7 @@ details.ycat[open] { padding-bottom: 0; }
 .ycat[open] > summary .name::before { transform: rotate(90deg); }
 .ycat > summary:hover { background: var(--surface-2); border-radius: var(--radius-sm); }
 .ycat .share { display: flex; align-items: center; gap: .5rem; }
+.in-head, .in-cat > summary { grid-template-columns: minmax(9rem, 1.4fr) 8.5rem 5.5rem minmax(9rem, 1.9fr); }
 .ycat .share svg { flex: 1; }
 .ytxns { margin: 0 .6rem .8rem; width: calc(100% - 1.2rem); box-shadow: none; }
 .ytxns td:nth-child(2) { min-width: 12rem; }

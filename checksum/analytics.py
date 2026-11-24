@@ -299,10 +299,12 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
                     t.sheet_links.append((m.sheet.vendor, m.sheet.category, not m.sheet.day_known))
                     if m.sheet.category:
                         t.category, t.category_source = cz.canonical(m.sheet.category), "sheet"
-    learned: dict[str, Counter] = defaultdict(Counter)
+    # Learned per direction: what you pay a merchant for says nothing about money it sends you (a payment app, a
+    # refund), so money in only learns from money in, and money out from money out.
+    learned: dict[tuple[str, bool], Counter] = defaultdict(Counter)
     for t in txns:
         if t.category_source == "sheet":
-            learned[t.merchant][t.category] += 1
+            learned[(t.merchant, t.amount_cents > 0)][t.category] += 1
     for t in txns:
         own = (txn_categories or {}).get((t.account_id, t.row_hash))
         mine = (merchant_categories or {}).get(t.merchant)
@@ -310,8 +312,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
             t.category, t.category_source = cz.canonical(own), "txn"
         elif mine:
             t.category, t.category_source = cz.canonical(mine), "yours"
-        elif t.category_source == "none" and learned.get(t.merchant):
-            t.category, t.category_source = learned[t.merchant].most_common(1)[0][0], "learned"
+        elif t.category_source == "none" and learned.get((t.merchant, t.amount_cents > 0)):
+            t.category, t.category_source = learned[(t.merchant, t.amount_cents > 0)].most_common(1)[0][0], "learned"
         elif t.category_source == "none" and t.flow != "excluded":
             ruled = cz.from_rules(t.description)
             # Money in is income unless a rule says it's money moving between accounts.

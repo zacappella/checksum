@@ -111,8 +111,22 @@ class TestPages(PagesBase):
         hobbies = html.split('id="cat-hobbies" open')[1].split("</details>")[0]
         self.assertIn("MYSTERY SHOP", hobbies)
         uncategorized = html.split('id="cat-uncategorized"')[1].split("</details>")[0]
-        self.assertIn("4 charges in 2 categories:", uncategorized)  # the other three are still uncategorized
+        self.assertIn("4 transactions in 2 categories:", uncategorized)  # the other three are still uncategorized
         self.assertIn("set on this charge", hobbies)
+
+    def test_money_in_opens_and_can_be_fixed(self):
+        html = self.get("/year")[1]
+        block = html.split('id="in-income"')[1].split("</details>")[0]
+        self.assertEqual(block.count('<td class="nowrap">'), 4)  # the four paychecks
+        self.assertIn("+$20,000.00", block)
+        with Store(self.db) as st:
+            pay = st.conn.execute("SELECT id FROM bank_txns WHERE description='PAYROLL' LIMIT 1").fetchone()["id"]
+        r = self.post("/transactions/category", {"txn": str(pay), "category": "Salary",
+                                                 "next": "/year?year=2026&open=in:Salary#in-salary"})
+        self.assertEqual(r.headers["Location"], "/year?year=2026&open=in:Salary#in-salary")
+        html = self.get("/year", open="in:Salary")[1]
+        self.assertIn('id="in-salary" open', html)
+        self.assertIn("+$5,000.00", html.split('id="in-salary"')[1].split("</details>")[0])
 
     def test_year_page_empty(self):
         with Store(self.db) as st:
