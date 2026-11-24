@@ -34,3 +34,5 @@ checksum/institutions/local_*.py
 
 # Documentation build output
 site/
+.zensical-check.toml
+.docs-check/

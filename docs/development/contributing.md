@@ -67,9 +67,16 @@ Inside an indented block (a list or definition), indent both lines.
 The documentation is Markdown in `docs/`, built with [Zensical](https://zensical.org) (`zensical.toml`):
 
 ```bash
-.venv/bin/zensical serve   # live preview at http://localhost:8000
-.venv/bin/zensical build   # static site in site/ (git-ignored)
+.venv/bin/zensical serve                 # live preview at http://localhost:8000/checksum/, rebuilds on every edit
+.venv/bin/python scripts/docs_check.py   # check the docs build (strict), without touching site/
+.venv/bin/zensical build                 # publish: static site in site/ (git-ignored)
 ```
+
+`zensical serve` builds into and serves from `site/`, so keep a preview running while you work and **don't delete or
+rebuild `site/` underneath it**: that's what breaks a running preview. To check that the docs build, use
+`scripts/docs_check.py`, which builds into a hidden temporary folder (`.docs-check/`) with a temporary copy of the
+config and removes both afterwards. Editing Markdown or replacing screenshots is fine while the preview runs: it picks
+the changes up on its own.
 
 **Keep it current.** A change to what the app does isn't finished until the documentation says so:
 
