@@ -38,6 +38,20 @@ In a statement, not in the sheet
 In the sheet, not in any statement
 :   A typo in the amount or date, a cash purchase, or something paid from an account that isn't imported.
 
+## Months in progress { #in-progress }
+
+The current month never has statements yet, so checking it would turn every spreadsheet row into an "only in the sheet"
+finding. Instead, a month that ends after the latest date any imported statement covers is **in progress**:
+
+- spreadsheet rows dated after that date (and *Monthly* rows in that month) are **waiting for statements**, listed in
+  their own collapsed section, and aren't findings: they don't count on the Overview either;
+- rows on dates the statements do cover are still checked as usual (useful when a card statement ends mid-month);
+- once the month's statements are imported, the rows are matched like any other month. Nothing is stored in between,
+  so there's nothing to switch over.
+
+![A month in progress](../assets/screenshots/reconcile-in-progress.png#only-light)
+![A month in progress](../assets/screenshots/reconcile-in-progress-dark.png#only-dark)
+
 ## Deciding on findings
 
 - **Not an issue**: hide it for good (optional note).

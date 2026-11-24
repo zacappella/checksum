@@ -21,6 +21,9 @@ accounts.</p>
   <button type="submit">Show</button>
 </form>
 
+{% if r.in_progress %}<div class="banner info" role="status"><strong>In progress: waiting for statements.</strong>
+  Your statements run to {{ covered_until }}, so the {{ r.waiting | length }} spending-log row(s) dated after that aren't
+  findings yet. They'll be checked once {{ month }}'s statements are imported.</div>{% endif %}
 {% set matched = r.matches | rejectattr("kind", "equalto", "amount_differs") | list %}
 <div class="stats">
   <div class="t-ok"><strong>{{ matched | length }}</strong><span>matched</span></div>
@@ -28,6 +31,7 @@ accounts.</p>
   <div class="t-bad"><strong>{{ r.findings | selectattr("kind", "equalto", "bank_only") | list | length }}</strong><span>only in statements</span></div>
   <div><strong>{{ r.findings | selectattr("kind", "equalto", "sheet_only") | list | length }}</strong><span>only in the sheet</span></div>
   <div class="t-muted"><strong>{{ r.set_aside | length }}</strong><span>transfers &amp; set aside</span></div>
+  {% if r.waiting %}<div class="t-muted"><strong>{{ r.waiting | length }}</strong><span>waiting for statements</span></div>{% endif %}
 </div>
 <p class="muted">{{ r.sheet_rows }} sheet rows and {{ r.bank_rows }} statement transactions this month. Sheet rows paid from an
    account that isn't imported can't match: mark those <em>Other account</em>.</p>
@@ -70,7 +74,7 @@ accounts.</p>
     </form>
   </section>
 {% else %}
-  <p class="muted">{{ {"open": "Nothing left to review for " ~ month ~ ".", "confirmed": "Nothing marked as needing a fix.", "dismissed": "Nothing dismissed.", "all": "No differences."}[status] }}</p>
+  <p class="muted">{{ {"open": ("Nothing to review until " ~ month ~ "'s statements are imported." if r.in_progress else "Nothing left to review for " ~ month ~ "."), "confirmed": "Nothing marked as needing a fix.", "dismissed": "Nothing dismissed.", "all": "No differences."}[status] }}</p>
 {% endfor %}
 
 {% if fixed %}
@@ -78,6 +82,18 @@ accounts.</p>
 <ul>{% for d in fixed %}<li>{{ d.summary }}{% if d.note %} <span class="muted">({{ d.note }})</span>{% endif %}</li>{% endfor %}</ul>
 {% endif %}
 
+{% if r.waiting %}
+<details{{ " open" if r.in_progress and not r.findings }}>
+  <summary>Waiting for statements ({{ r.waiting | length }})</summary>
+  <p class="muted">Spending-log rows dated after your latest statement ({{ covered_until }}). Not findings until the
+     statements that cover them are imported.</p>
+  <table class="txns">
+    <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Amount</th></tr></thead>
+    <tbody>{% for s in r.waiting %}<tr><td class="nowrap">{% if s.day_known %}{{ s.entry_date }}{% else %}{{ month }} (monthly){% endif %}</td>
+      <td>{{ s.vendor }}</td><td class="muted">{{ s.category or "" }}</td><td class="num">{{ money(s.amount_cents) }}</td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% endif %}
 <details>
   <summary>Matched ({{ matched | length }})</summary>
   <table class="txns">

@@ -9,8 +9,10 @@
    months, so one unusual month doesn't skew it).</p>
 <div class="coverage">
   <span class="muted">Share of spending with a category:</span>
-  {% for label, pct in coverage %}<span class="pill {{ 'ok' if pct >= baseline_ok * 100 else 'low' }}" title="{{ pct }}% categorized">{{ label }} {{ pct }}%</span>{% endfor %}
+  {% for label, pct, log in coverage %}{% if log %}<span class="pill log" title="No statements yet: from your spending log">{{ label }}: from your log</span>{% else %}<span class="pill {{ 'ok' if pct >= baseline_ok * 100 else 'low' }}" title="{{ pct }}% categorized">{{ label }} {{ pct }}%</span>{% endif %}{% endfor %}
 </div>
+{% if provisional %}<p class="banner info" role="status"><strong>{{ labels[-1] }}</strong> has no statements yet: its amounts come
+  from your spending log, and switch to statement data once the statements are imported. It never counts toward "typical".</p>{% endif %}
 <p class="muted">Only months at least {{ (baseline_ok * 100) | int }}% categorized count toward "typical". Categorize merchants on the
    <a href="{{ url_for('cashflow') }}">Cash flow</a> page to bring older months in.</p>
 

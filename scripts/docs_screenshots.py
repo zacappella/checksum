@@ -30,6 +30,7 @@ PAGES = [
     ("insights", "/insights", 2100),
     ("reconcile", "/reconcile?month=2026-10", 1700),
     ("reconcile-amount", "/reconcile?month=2026-09", 1200),
+    ("reconcile-in-progress", "/reconcile?month=2026-11", 1350),
     ("transactions", "/review?month=2026-10", 1600),
     ("spending-log", "/sheet", 1150),
     ("issues", "/sheet/issues", 1500),

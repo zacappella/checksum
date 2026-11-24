@@ -92,6 +92,8 @@ class MonthFlow:
     by_category: dict[str, int] = field(default_factory=dict)
     partial: list[str] = field(default_factory=list)  # accounts whose statements don't cover the whole month
     categorized: int = 0  # spending that has a category
+    # No statements cover this month yet: the figures come from the spending log (provisional until they arrive).
+    provisional: bool = False
 
     @property
     def coverage(self) -> float:
@@ -168,6 +170,8 @@ class Analysis:
     balances: dict[str, dict[str, int]]  # account -> month -> closing balance (cards: amount owed)
     account_kinds: dict[str, str]
     recurring: list[Recurring]
+    provisional_rows: dict[str, list] = field(default_factory=dict)  # month -> spending-log rows behind its figures
+    covered_until: date | None = None
 
     @property
     def categories(self) -> list[str]:
@@ -184,7 +188,9 @@ class Analysis:
     def typical(self, category: str, before: str, n: int = 6) -> tuple[int | None, int]:
         """Median monthly spending in `category` over up to n well-categorized months before `before` (and how many
         months that was). Months where most spending has no category would make every category look low."""
-        prior = [m for m in self.months if m < before and self.flows[m].coverage >= COVERAGE_FOR_BASELINE][-n:]
+        prior = [m for m in self.months if m < before and not self.flows[m].provisional
+                 and self.flows[m].spending > 0  # a month with no spending at all (outside your data) isn't "typical"
+                 and self.flows[m].coverage >= COVERAGE_FOR_BASELINE][-n:]
         vals = [self.flows[m].by_category.get(category, 0) for m in prior]
         return (int(statistics.median(vals)) if vals else None), len(vals)
 
@@ -195,7 +201,8 @@ def _fp(*parts: str) -> str:
 
 def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sheet=None, sheet_months=None,
           rules: Rules | None = None, merchant_categories: dict[str, str] | None = None,
-          recurring_names: list[tuple[str, int | None, str]] | None = None) -> Analysis:
+          recurring_names: list[tuple[str, int | None, str]] | None = None,
+          covered_until: date | None = None) -> Analysis:
     """bank_rows: dicts with id, account_id, account, kind, posted (date), amount_cents, description.
     statements: dicts with account, kind, period_start, period_end (dates), closing_cents."""
     rules = rules or Rules()
@@ -244,6 +251,10 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
     counted = [t for t in txns if t.flow != "excluded"]
     # Every month the data covers: from transactions (even all-transfer months) and statement periods.
     seen = {t.month for t in txns} | {month_of(s[k]) for s in statements for k in ("period_start", "period_end")}
+    # Months the spending log already covers but no statement does yet ("in progress").
+    in_progress = {f"{s.year:04d}-{s.month:02d}" for s in sheet or []
+                   if covered_until and month_bounds(f"{s.year:04d}-{s.month:02d}")[1] > covered_until}
+    seen |= in_progress
     months = month_range(min(seen), max(seen)) if seen else []
     flows = {m: MonthFlow(m) for m in months}
     for t in counted:
@@ -255,6 +266,23 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
             f.by_category[t.category] = f.by_category.get(t.category, 0) - t.amount_cents
             if t.category != UNCATEGORIZED:
                 f.categorized -= t.amount_cents
+
+    # In-progress months: figures from the spending log instead (statement transactions there are a fraction at most).
+    provisional_rows: dict[str, list] = {}
+    for m in sorted(in_progress):
+        f = flows[m] = MonthFlow(m, provisional=True)
+        rows = provisional_rows[m] = [s for s in sheet if f"{s.year:04d}-{s.month:02d}" == m]
+        for s in rows:
+            cat = (s.category or "").strip() or UNCATEGORIZED
+            if cat.lower() in NOT_SPENDING:
+                continue
+            if s.amount_cents > 0 and "refund" not in cat.lower():  # a refund reduces spending
+                f.income += s.amount_cents
+            else:
+                f.spending -= s.amount_cents
+                f.by_category[cat] = f.by_category.get(cat, 0) - s.amount_cents
+                if cat != UNCATEGORIZED:
+                    f.categorized -= s.amount_cents
 
     # Partial months: an account (that has statements) whose statements don't cover every day of the month.
     covered: dict[str, set[date]] = defaultdict(set)
@@ -273,6 +301,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         if t.flow == "spending":
             spent_by[t.account] -= t.amount_cents
     for m in months:
+        if flows[m].provisional:  # no statements yet: "partial" is expected, not a warning
+            continue
         first, last = month_bounds(m)
         for acct, days in covered.items():
             if span[acct][0] > last or spent_by[acct] / active_months < PARTIAL_MIN_MONTHLY:
@@ -287,7 +317,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         balances[s["account"]][month_of(s["period_end"])] = s["closing_cents"]
         kinds_by_name[s["account"]] = s["kind"]
 
-    return Analysis(txns, months, flows, dict(balances), kinds_by_name, find_recurring(counted, recurring_names))
+    return Analysis(txns, months, flows, dict(balances), kinds_by_name, find_recurring(counted, recurring_names),
+                    provisional_rows, covered_until)
 
 
 def find_recurring(txns: list[Txn], names: list[tuple[str, int | None, str]] | None = None) -> list[Recurring]:
@@ -412,7 +443,8 @@ def insights(a: Analysis) -> list[Insight]:
             out.append(Insight("spike", f"{cat}: {fmt(spent)} in {latest}, typically {fmt(typical)}",
                                f"Up {round((spent - typical) * 100 / max(typical, 1))}% on your median of the previous "
                                f"{n} month(s){' (tentative: little history)' if n < 3 else ''}"
-                               f"{'; ' + latest + ' is a partial month' if f.partial else ''}. That's "
+                               f"{'; ' + latest + ' is a partial month' if f.partial else ''}"
+                               f"{'; ' + latest + ' figures come from your spending log (no statements yet)' if f.provisional else ''}. That's "
                                f"{fmt(spent - typical)} more than usual this month.",
                                0, _fp("spike", cat, latest),
                                sorted([t for t in counted if t.month == latest and t.category == cat],

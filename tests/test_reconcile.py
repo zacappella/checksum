@@ -201,3 +201,74 @@ class TestReconcilePage(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInProgressMonths(unittest.TestCase):
+    def test_rows_after_statement_coverage_wait_instead_of_becoming_findings(self):
+        sheet = [S(28, -1000, "Late October", month=10, tab="Oct"),         # covered, unmatched: a real finding
+                 S(3, -2000, "Cafe", month=11, tab="Nov"),                    # after coverage: waiting
+                 S(1, -5000, "Rent", month=11, known=False, tab="Nov")]       # Monthly in Nov: waiting
+        r = reconcile(sheet, [], [(2026, 10), (2026, 11)], covered_until=date(2026, 10, 31))
+        self.assertFalse(r["2026-10"].in_progress)
+        self.assertEqual([f.sheet.vendor for f in r["2026-10"].findings], ["Late October"])
+        nov = r["2026-11"]
+        self.assertTrue(nov.in_progress)
+        self.assertEqual(nov.findings, [])
+        self.assertEqual([s.vendor for s in nov.waiting], ["Rent", "Cafe"])
+
+    def test_a_statement_ending_mid_month_still_checks_the_covered_days(self):
+        sheet = [S(10, -1000, "Early", month=11, tab="Nov"), S(25, -2000, "Late", month=11, tab="Nov")]
+        nov = reconcile(sheet, [], [(2026, 11)], covered_until=date(2026, 11, 16))["2026-11"]
+        self.assertTrue(nov.in_progress)
+        self.assertEqual([f.sheet.vendor for f in nov.findings], ["Early"])
+        self.assertEqual([s.vendor for s in nov.waiting], ["Late"])
+
+    def test_without_coverage_nothing_waits(self):
+        r = reconcile([S(3, -2000, "Cafe", month=11, tab="Nov")], [], [(2026, 11)], covered_until=None)
+        self.assertEqual((len(r["2026-11"].findings), r["2026-11"].waiting, r["2026-11"].in_progress), (1, [], False))
+
+
+class TestInProgressPages(Base):
+    """The synthetic credit union's statements end 2026-03-31; a spending-log tab for April is in progress."""
+
+    page = TestReconcilePage.page
+
+    def setUp(self):
+        super().setUp()
+        from checksum.bulk import import_folder
+        from tests.fixtures import credit_union_pages, render_pages
+        pdfs = Path(self.tmp) / "pdfs"
+        pdfs.mkdir()
+        render_pages(credit_union_pages(), str(pdfs / "cu.pdf"))
+        with Store(self.db) as st:
+            import_folder(st, pdfs, create_owner="me")
+        (self.csv / "Mar 2026.csv").write_text(MARCH)
+        (self.csv / "Apr 2026.csv").write_text("Date,Cost,Merchant,Category,Payment,Notes\n"
+                                              "Monthly,1200.00,Landlord,Housing,,\n3,55.00,Grocer,Groceries,,\n"
+                                              "5,-,Shop,Refund,20.00,\n9,-,Employer,Salary,2000.00,\n")
+        self.post("/sheet/sync")
+
+    def test_reconcile_waits_and_overview_stays_quiet(self):
+        code, html = self.page(month="2026-04")
+        self.assertEqual(code, 200)
+        self.assertIn("In progress: waiting for statements.", html)
+        self.assertIn("Your statements run to 2026-03-31", html)
+        self.assertIn("Waiting for statements (4)", html)
+        self.assertIn("Nothing to review until 2026-04&#39;s statements are imported.", html)
+        home = self.client.get("/").get_data(as_text=True)
+        self.assertNotIn("2026-04:", home)
+        self.assertIn("2026-03: 3 difference(s)", home)  # March is still checked as before
+
+    def test_cash_flow_and_trends_use_the_spending_log(self):
+        html = self.client.get("/cashflow").get_data(as_text=True)
+        self.assertIn("Cash flow <span class=\"muted-h\">2026-04</span>", html)
+        self.assertIn("<strong>In progress.</strong> No statements cover 2026-04 yet", html)
+        self.assertIn("Apr (log)", html)
+        self.assertIn("<strong>$2,000.00</strong><span>money in</span>", html)
+        self.assertIn("<strong>$1,235.00</strong><span>spending</span>", html)  # 1200 + 55 - 20 refund
+        self.assertIn("Largest entries in your spending log for 2026-04", html)
+        self.assertIn("Landlord", html)
+        self.assertNotIn("Partial month.", html)
+        trends = self.client.get("/trends").get_data(as_text=True)
+        self.assertIn("Apr: from your log", trends)
+        self.assertIn("has no statements yet: its amounts come", trends)

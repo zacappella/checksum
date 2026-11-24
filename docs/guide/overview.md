@@ -18,7 +18,8 @@ The Overview is the home page. It answers one question: **what needs my attentio
 
 Each item links to the page where you resolve it:
 
-- **Reconciliation differences** per month, still to review on [Reconcile](reconcile.md).
+- **Reconciliation differences** per month, still to review on [Reconcile](reconcile.md). Rows waiting for a month's
+  statements aren't differences and don't count ([months in progress](reconcile.md#in-progress)).
 - **Spending-log rows to review**: rows the sync couldn't read or that look suspicious (see
   [Issues](spending-log.md#issues)), and rows you marked as needing a fix in the sheet.
 - **Missing statements**: a gap between two consecutive statements of an account ("no statement covers ... ; one may be

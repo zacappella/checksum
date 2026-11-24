@@ -33,6 +33,10 @@ All synced spending-log months are matched together against the transactions aro
 5. Leftovers become findings: *in the sheet, not in any statement* (per sheet month) and *in a statement, not in the
    sheet* (per posting month, only for months with a synced tab).
 
+**Months in progress.** `covered_until` is the latest `period_end` of any imported statement. A month ending after it is
+*in progress*; an unmatched sheet row dated after it (a Monthly row: in a month ending after it) goes to the month's
+*waiting* list instead of becoming a finding.
+
 Findings are identified by a fingerprint of the rows involved (sheet rows by tab and content hash, transactions by
 account and row hash).
 
@@ -48,7 +52,11 @@ account and row hash).
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
   accounts that average at least $50 of spending a month.
 - **Coverage**: the share of a month's spending that has a category.
-- **Typical**: the median of up to 6 earlier months with at least 70% coverage.
+- **Typical**: the median of up to 6 earlier months that have some spending, at least 70% coverage, and aren't
+  provisional.
+- **Provisional (in-progress) months**: a spending-log month ending after `covered_until`. Its figures come from the
+  sheet rows: positive rows are income unless the category contains "refund" (then they reduce spending), negative rows
+  are spending in the row's category, and *Not spending* categories are skipped. It's never marked partial.
 
 ## Recurring charges
 

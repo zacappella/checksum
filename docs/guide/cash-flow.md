@@ -30,6 +30,14 @@ Money in and money out, month by month, from your statements.
 - **Balances over time**: cash in bank accounts, what's owed on cards, and the difference, from each statement's
   closing balance.
 
+## Months in progress
+
+A month no statement covers yet (normally the current one) uses your **spending log** instead: money in, spending and
+the category breakdown come from its rows, the chart labels it `(log)`, a note says so, and the list of largest
+transactions shows the largest spreadsheet entries. It isn't flagged as partial. When its statements are imported, the
+month switches to statement data by itself. Refund rows (a category containing "refund") reduce spending; rows in
+*Not spending* categories such as Savings are left out.
+
 ## Where categories come from
 
 In order of priority:

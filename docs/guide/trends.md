@@ -15,6 +15,8 @@ Changes above 20% are highlighted.
   month's coverage; months below 70% are marked. Categorizing merchants on [Cash flow](cash-flow.md) brings older months
   in.
 - A typical based on fewer than three months is marked *tentative* (†).
+- A month with no statements yet is shown from your **spending log** (its pill says *from your log*). It's compared
+  with typical like any month, but never counts toward typical itself, and neither do months with no spending at all.
 
 All amounts come from your statements; the spending log only contributes categories.
 

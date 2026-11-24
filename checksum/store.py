@@ -481,6 +481,11 @@ class Store:
                                            (lo.isoformat(), hi.isoformat()))]
         return sheet, bank, months
 
+    def statements_cover_until(self) -> date | None:
+        """The latest date any imported statement covers; later months have no statements yet ("in progress")."""
+        r = self.conn.execute("SELECT MAX(period_end) AS d FROM statements").fetchone()
+        return date.fromisoformat(r["d"]) if r and r["d"] else None
+
     def recon_decisions(self) -> dict[str, sqlite3.Row]:
         return {r["fingerprint"]: r for r in self.conn.execute("SELECT * FROM recon_reviews")}
 
@@ -512,7 +517,8 @@ class Store:
                            period_end=date.fromisoformat(r["period_end"]), closing_cents=r["closing_cents"])
                       for r in self.conn.execute("SELECT s.*, a.name, a.kind FROM statements s JOIN accounts a ON a.id = s.account_id")]
         sheet, sheet_bank, months = self.recon_inputs()
-        return build(bank, statements, sheet, sheet_bank, months, rules, self.merchant_categories(), self.recurring_names())
+        return build(bank, statements, sheet, sheet_bank, months, rules, self.merchant_categories(), self.recurring_names(),
+                     self.statements_cover_until())
 
     def recurring_names(self) -> list[tuple[str, int | None, str]]:
         return [(r["merchant"], r["anchor_cents"], r["name"]) for r in self.conn.execute("SELECT * FROM recurring_names")]

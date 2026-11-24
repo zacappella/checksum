@@ -28,7 +28,8 @@ from checksum.paths import data_dir  # noqa: E402
 from checksum.sheets import CsvFolderSource, sync_sheet  # noqa: E402
 from checksum.store import Store  # noqa: E402
 
-MONTHS = [(2026, m) for m in (5, 6, 7, 8, 9, 10)]
+MONTHS = [(2026, m) for m in (5, 6, 7, 8, 9, 10)]  # months with statements
+LOG_MONTHS = MONTHS + [(2026, 11)]  # the spending log is a month ahead: November is "in progress"
 rng = random.Random(7)
 
 
@@ -41,7 +42,7 @@ class Book:
 
     def __init__(self):
         self.txns: dict[tuple[str, tuple[int, int]], list[tuple[date, int, str]]] = {}
-        self.sheet: dict[tuple[int, int], list[list[str]]] = {ym: [] for ym in MONTHS}
+        self.sheet: dict[tuple[int, int], list[list[str]]] = {ym: [] for ym in LOG_MONTHS}
 
     def add(self, acct, d: date, amount: int, desc: str):
         self.txns.setdefault((acct, (d.year, d.month)), []).append((d, amount, desc))
@@ -55,7 +56,7 @@ class Book:
 def build() -> Book:
     b = Book()
     card_spend = {"visa": {}, "orbit": {}}
-    for y, m in MONTHS:
+    for y, m in LOG_MONTHS:
         ym = (y, m)
         last = calendar.monthrange(y, m)[1]
         D = lambda day: date(y, m, min(day, last))
@@ -81,7 +82,7 @@ def build() -> Book:
         # --- Summit Visa: everyday spending ---
         visa = []
         for week, day in enumerate((3, 10, 17, 24)):
-            amt = cents(rng.uniform(85, 150) * (1.6 if ym == (2026, 10) else 1))  # October: a grocery spike
+            amt = cents(rng.uniform(85, 150) * (1.6 if ym == (2026, 11) else 1))  # November: a grocery spike
             visa.append((D(day), -amt, "FRESHMART #22 RIVERTON", "FreshMart", "Groceries"))
         for day in rng.sample(range(2, 28), 2):
             visa.append((D(day), -cents(rng.uniform(28, 62)), "NOODLE BAR RIVERTON", "Noodle Bar", "Dining"))
@@ -125,14 +126,14 @@ def build() -> Book:
         if ym == (2026, 9):  # a typo'd date in the log: an error row
             b.sheet[ym].append(["31", "12.00", "Bakery", "Groceries", "", ""])
     # Card payments from checking, paying last month's spending (seen from both sides: a transfer)
-    for i, ym in enumerate(MONTHS[1:], 1):
+    for i, ym in enumerate(LOG_MONTHS[1:], 1):
         y, m = ym
         for acct, label, day in (("visa", "SUMMIT CARD PAYMENT", 22), ("orbit", "ORBIT EPAY", 24)):
-            amt = card_spend[acct][MONTHS[i - 1]]
+            amt = card_spend[acct][LOG_MONTHS[i - 1]]
             if amt:
                 b.add("checking", date(y, m, day), -amt, f"ACH Withdrawal {label}")
                 b.add(acct, date(y, m, day), amt, "Payment Thank You")
-    for ym in MONTHS:  # the log's own summary rows, like a real budgeting sheet
+    for ym in LOG_MONTHS:  # the log's own summary rows, like a real budgeting sheet
         rows = b.sheet[ym]
         spent = sum(cents(float(r[1])) for r in rows if r[1] not in ("-", ""))
         earned = sum(cents(float(r[4])) for r in rows if r[4])

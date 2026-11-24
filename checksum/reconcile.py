@@ -118,6 +118,10 @@ class MonthResult:
     set_aside: list[tuple[BankRow, str]] = field(default_factory=list)  # (txn, why it isn't expected in the sheet)
     sheet_rows: int = 0
     bank_rows: int = 0
+    # The month ends after the latest date any statement covers: its statements aren't out yet. Sheet rows on dates
+    # no statement covers wait here instead of becoming "in the sheet, not in any statement" findings.
+    in_progress: bool = False
+    waiting: list[SheetRow] = field(default_factory=list)
 
 
 def month_key(d: date) -> str:
@@ -193,9 +197,17 @@ def classify_bank(bank: list[BankRow], rules: Rules, partners: dict[str, str] | 
     return why
 
 
+def awaiting_statements(s: SheetRow, covered_until: date | None) -> bool:
+    """A sheet row dated after the latest date any statement covers (a Monthly row: in a month ending after it)."""
+    if covered_until is None:
+        return False
+    return (s.entry_date if s.day_known else month_bounds(s.year, s.month)[1]) > covered_until
+
+
 def reconcile(sheet: list[SheetRow], bank: list[BankRow], months: list[tuple[int, int]],
-              rules: Rules | None = None) -> dict[str, MonthResult]:
-    """months: the (year, month) of each synced sheet tab. Returns a result per "YYYY-MM"."""
+              rules: Rules | None = None, covered_until: date | None = None) -> dict[str, MonthResult]:
+    """months: the (year, month) of each synced sheet tab. covered_until: the latest date any imported statement
+    covers; sheet rows after it are waiting for statements, not findings. Returns a result per "YYYY-MM"."""
     rules = rules or Rules()
     partners: dict[str, str] = {}
     set_aside = classify_bank(bank, rules, partners)
@@ -271,9 +283,15 @@ def reconcile(sheet: list[SheetRow], bank: list[BankRow], months: list[tuple[int
         if m.kind == "amount_differs":
             out[k].findings.append(Finding("amount_differs", k, _fp("D", m.sheet.key, *(b.key for b in m.bank)),
                                            m.sheet, m.bank))
+    for k, r in out.items():
+        r.in_progress = covered_until is not None and month_bounds(*map(int, k.split("-")))[1] > covered_until
     for s in free_sheet.values():
         k = f"{s.year:04d}-{s.month:02d}"
-        if k in out:
+        if k not in out:
+            continue
+        if awaiting_statements(s, covered_until):
+            out[k].waiting.append(s)
+        else:
             out[k].findings.append(Finding("sheet_only", k, _fp("S", s.key), s))
     for b in bank:
         k = month_key(b.posted)
@@ -290,4 +308,5 @@ def reconcile(sheet: list[SheetRow], bank: list[BankRow], months: list[tuple[int
         r.matches.sort(key=lambda m: (m.sheet.entry_date, m.sheet.row_number))
         r.findings.sort(key=lambda f: (order[f.kind], (f.sheet.entry_date if f.sheet else f.bank[0].posted)))
         r.set_aside.sort(key=lambda t: (t[0].posted, t[0].id))
+        r.waiting.sort(key=lambda s: (s.entry_date, s.row_number))
     return out

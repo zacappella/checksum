@@ -162,7 +162,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         except ConfigError as e:
             rules, err = None, str(e)
         sheet, bank, months = st.recon_inputs()
-        return reconcile(sheet, bank, months, rules), st.recon_decisions(), err
+        return reconcile(sheet, bank, months, rules, st.statements_cover_until()), st.recon_decisions(), err
 
     @app.get("/reconcile")
     def reconcile_page():
@@ -189,6 +189,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             fixed = [d for d in decisions.values() if d["month"] == month and d["decision"] == "confirmed"
                      and d["fingerprint"] not in current]
         return render_template("reconcile.html", months=months, month=month, r=r, status=status, counts=counts,
+                               covered_until=store().statements_cover_until(),
                                shown=shown, fixed=fixed, rules_error=rules_error)
 
     @app.post("/reconcile/decide")
@@ -238,7 +239,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         if month not in a.flows:
             abort(404, "No data for that month.")
         f = a.flows[month]
-        labels = [month_label(m, shown) for m in shown]
+        labels = [month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown]
         flow_chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
                                           ("Spending", "s-out", [a.flows[m].spending for m in shown])],
                                  line=("Net", "s-net", [a.flows[m].net for m in shown]),
@@ -268,7 +269,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         balance_chart = charts.lines(labels, [("Cash in bank accounts", "s-in", cash), ("Owed on cards", "s-out", owed),
                                               ("Cash minus card balances", "s-net", [c - o for c, o in zip(cash, owed)])],
                                      title="Balances at each statement's close")
+        log_rows = sorted((s for s in a.provisional_rows.get(month, []) if s.amount_cents < 0),
+                          key=lambda s: s.amount_cents)[:8] if f.provisional else []
         return render_template("cashflow.html", empty=False, a=a, f=f, month=month, shown=shown, flow_chart=flow_chart,
+                               log_rows=log_rows, log_count=len(a.provisional_rows.get(month, [])),
                                balance_chart=balance_chart, cats=cats, largest=largest, uncategorized=unc.most_common(12),
                                categories=category_choices(a), savings_rate=round(f.net * 100 / f.income, 1) if f.income > 0 else None,
                                month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
@@ -324,9 +328,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         for m, total in merch.most_common(12):
             vals = [-sum(t.amount_cents for t in a.txns if t.merchant == m and t.flow == "spending" and t.month == mm) for mm in shown]
             top_merchants.append(dict(name=analytics.title(m), total=total, spark=charts.spark(vals, label=analytics.title(m))))
-        coverage = [(month_label(m, shown), round(a.flows[m].coverage * 100)) for m in shown]
+        coverage = [(month_label(m, shown), round(a.flows[m].coverage * 100), a.flows[m].provisional) for m in shown]
         return render_template("trends.html", empty=False, a=a, rows=rows, shown=shown, current=current,
-                               labels=[month_label(m, shown) for m in shown], top_merchants=top_merchants,
+                               labels=[month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown],
+                               top_merchants=top_merchants, provisional=a.flows[current].provisional,
                                coverage=coverage, recurring=a.recurring, title=analytics.title, as_of=a.as_of,
                                baseline_ok=analytics.COVERAGE_FOR_BASELINE)
 

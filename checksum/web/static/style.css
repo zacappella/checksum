@@ -323,3 +323,7 @@ table.cats .share { width: 38%; }
 .rec-facts { display: grid; grid-template-columns: max-content 1fr; gap: .15rem .9rem; margin: 0; font-size: .9rem; }
 .rec-facts dt { color: var(--muted); } .rec-facts dd { margin: 0; }
 .rename { display: flex; gap: .5rem; } .rename input { max-width: none; flex: 1; min-width: 0; }
+/* in-progress months (no statements yet) */
+.banner.info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.banner.info strong { color: var(--accent); } .banner.info::before { content: "i"; background: var(--accent); }
+.pill.log { background: var(--accent-soft); color: var(--accent); }

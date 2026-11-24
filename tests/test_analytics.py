@@ -336,3 +336,28 @@ class TestPriceRiseStaysVisible(unittest.TestCase):
         bank = monthly("STREAMLY.COM", [1549, 1549, 1549, 1549, 1699, 1699], acct=CARD)
         r = build(bank, months_statements(CARD, months=((2026, 5), (2026, 6), (2026, 7), (2026, 8), (2026, 9), (2026, 10)))).recurring[0]
         self.assertEqual((r.previous_cents, r.last_cents, r.increased), (1549, 1699, True))
+
+
+class TestProvisionalMonths(unittest.TestCase):
+    def test_spending_log_figures_and_baselines(self):
+        bank = [T(CARD, 2026, m, 5, -20000, "GROCER") for m in (8, 9, 10)]
+        stmts = months_statements(CARD, months=((2026, 8), (2026, 9), (2026, 10)))
+        sheet = [SheetRow("n|1", "Nov", 2026, 11, 2, date(2026, 11, 3), True, -45000, "Grocer", "Groceries"),
+                 SheetRow("n|2", "Nov", 2026, 11, 3, date(2026, 11, 4), True, 2000, "Grocer", "Copay Refund"),
+                 SheetRow("n|3", "Nov", 2026, 11, 4, date(2026, 11, 7), True, 300000, "Employer", "Salary"),
+                 SheetRow("n|4", "Nov", 2026, 11, 5, date(2026, 11, 8), True, -50000, "Savings", "Savings")]
+        a = build(bank, stmts, sheet, [], [(2026, 11)], merchant_categories={"GROCER": "Groceries"},
+                  covered_until=date(2026, 10, 31))
+        nov = a.flows["2026-11"]
+        self.assertTrue(nov.provisional)
+        self.assertEqual((nov.income, nov.spending, nov.partial), (300000, 43000, []))  # refund reduces; savings isn't spending
+        self.assertEqual(nov.by_category, {"Groceries": 45000, "Copay Refund": -2000})
+        self.assertEqual(a.typical("Groceries", "2026-12"), (20000, 3))  # November never counts toward typical
+        spike = [i for i in insights(a) if i.kind == "spike"]
+        self.assertIn("figures come from your spending log", spike[0].detail)
+
+    def test_months_without_spending_are_not_typical(self):
+        bank = [T(CARD, 2026, m, 5, -20000, "GROCER") for m in (8, 9)]
+        stmts = months_statements(CARD, months=((2026, 7), (2026, 8), (2026, 9)))  # July: a statement, no spending
+        a = build(bank, stmts, merchant_categories={"GROCER": "Groceries"})
+        self.assertEqual(a.typical("Groceries", "2026-10"), (20000, 2))
