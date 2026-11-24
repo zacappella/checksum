@@ -57,7 +57,8 @@
 {% if uncategorized %}
 <h2>Give these merchants a category</h2>
 <p class="muted">Biggest uncategorized spending in the last 3 months. A category you choose applies to every past and
-   future charge from that merchant. <strong>Not spending</strong> leaves a merchant out (money moved to savings or another account you own).</p>
+   future charge from that merchant. <strong>Not spending</strong> leaves a merchant out (money moved to savings or another account you own).
+   To categorize a single charge, or to merge duplicate labels, use <a href="{{ url_for('categories_page') }}">Categories</a>.</p>
 <datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
 <div class="assign">
 {% for merchant, total in uncategorized %}

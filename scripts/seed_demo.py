@@ -75,6 +75,9 @@ def build() -> Book:
         power = cents(rng.uniform(88, 175))
         b.add("checking", D(18), -power, "ACH Withdrawal CITY POWER & LIGHT")
         b.log(None, ym, power, "City Power", "Utilities")
+        if ym == (2026, 5):  # checks: only you know what they were for
+            b.add("checking", D(12), -cents(1200), "CHECK 1042")
+            b.add("checking", D(26), -cents(350), "CHECK 1043")
         # --- savings transfer and dividends ---
         b.add("checking", D(20), -cents(500), "Mobile Banking Transfer to Share 0002")
         b.add("savings", D(20), cents(500), "Mobile Banking Transfer from Share 0001")
@@ -94,6 +97,10 @@ def build() -> Book:
         visa.append((D(8), -cents(39), "GYMPLEX MEMBERSHIP", "Gymplex", "Fitness"))
         if ym == (2026, 7):  # bought and returned: a reversal the log doesn't need
             visa += [(D(9), -cents(129), "HOMEGOODS PLUS", None, None), (D(11), cents(129), "HOMEGOODS PLUS", None, None)]
+        if ym == (2026, 5):  # before the log was kept up: charges only the built-in category rules can recognize
+            visa += [(D(7), -cents(45.10), "SUNOCO 2231 RIVERTON", None, None),
+                     (D(15), -cents(32.40), "TST*HARBOR PIZZA", None, None),
+                     (D(21), -cents(27.99), "PETCO 1180", None, None)]
         if ym == (2026, 8):  # the card network split one purchase into two charges
             visa += [(D(14), -cents(74.10), "GARDEN CENTER", None, None), (D(14), -cents(0.90), "GARDEN CENTER", None, None)]
             b.log(D(14), ym, cents(75.00), "Garden Center", "Garden")
@@ -133,6 +140,11 @@ def build() -> Book:
             if amt:
                 b.add("checking", date(y, m, day), -amt, f"ACH Withdrawal {label}")
                 b.add(acct, date(y, m, day), amt, "Payment Thank You")
+    # Free-text categories drift: a lowercase label, a variant, a typo and a one-off (see the Categories page).
+    for ym, merchant, new in (((2026, 9), "FreshMart", "groceries"), ((2026, 7), "Noodle Bar", "Dining out"),
+                              ((2026, 10), "QuickFuel", "Gass"), ((2026, 6), "Farmers Market", "Farm stand")):
+        row = next(r for r in b.sheet[ym] if r[2] == merchant)
+        row[3] = new
     for ym in LOG_MONTHS:  # the log's own summary rows, like a real budgeting sheet
         rows = b.sheet[ym]
         spent = sum(cents(float(r[1])) for r in rows if r[1] not in ("-", ""))
@@ -179,6 +191,8 @@ def seed(home: Path) -> None:
     sync_sheet(CsvFolderSource(log_dir), store, cfg)
     store.set_recurring_name("EVERGREEN AUTO", cents(412.36), "Car loan")
     store.set_recurring_name("HARBOR MORTGAGE", cents(2150), "Mortgage")
+    check = store.conn.execute("SELECT id FROM bank_txns WHERE description='CHECK 1042'").fetchone()["id"]
+    store.set_txn_category(check, "Home repair")
     store.close()
 
 

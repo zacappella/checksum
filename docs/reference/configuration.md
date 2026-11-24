@@ -58,6 +58,22 @@ ignore_patterns = ["^dividend deposit\\b", "^interest paid\\b"]
 Setting a list replaces the defaults, so include the defaults you still want. An invalid pattern is reported on the
 Reconcile page and the defaults are used.
 
+## `[categories]` { #categories }
+
+Your own description rules for categorizing statement charges that nothing else categorized (no category of yours, no
+spending-log match, nothing learned). They're tried before the built-in rules, in the order written. Each is
+`"Category" = "regular expression"`, case-insensitive, matched against the statement description; the category may be
+one of yours (any spelling) or *Not spending*.
+
+```toml
+[categories.rules]
+"Pet Care" = "kibble barn|happy paws"
+"Not spending" = "brokerage deposit"
+```
+
+An invalid pattern is reported on the Reconcile page, and the analysis carries on without your config rules until
+it's fixed. See [Categories](../guide/categories.md) for the built-in rules and the order categories are chosen in.
+
 ## `[statements]`
 
 | Setting | Meaning |

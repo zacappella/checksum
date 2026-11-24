@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Categories &middot; Checksum{% endblock %}
+{% block main %}
+<div class="page-head"><div><p class="eyebrow">Clean categories, better numbers</p><h1>Categories</h1></div></div>
+<p>Categories come from your spending log, from what you set here, and from built-in rules that recognize common
+   merchants in statement descriptions. Spellings that differ only in capitals, spacing or a plural already count as one
+   category; merging anything else is up to you.</p>
+<div class="stats">
+  <div><strong>{{ rows | length }}</strong><span>categories with spending</span></div>
+  <div class="{{ 't-warn' if unc_total else 't-ok' }}"><strong>{{ unc_total | money }}</strong><span>uncategorized spending ({{ unc_count }} charge{{ "s" if unc_count != 1 }})</span></div>
+  <div><strong>{{ ruled | length }}</strong><span>filled in by rules ({{ ruled_total | money }})</span></div>
+  <div class="{{ 't-muted' if not suggestions }}"><strong>{{ suggestions | length }}</strong><span>label(s) to review</span></div>
+</div>
+<datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
+
+{% if suggestions %}
+<h2 id="review">Labels to review</h2>
+<p class="muted">Likely duplicates and labels used only once. <strong>Merge</strong> counts every row, charge and chart
+   under the other category (your spreadsheet isn't changed); <strong>Keep</strong> leaves it its own category and stops
+   suggesting it.</p>
+<div class="assign">
+{% for s in suggestions %}
+  <form class="assign-row merge-row" method="post" action="{{ url_for('category_merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="label" value="{{ s.label }}">
+    <span class="who">{{ s.label }} <span class="muted small">&middot; {{ s.why }}{% if s.charges %} &middot; {{ s.charges }} charge{{ "s" if s.charges != 1 }}, {{ s.spent | money }}{% endif %}</span></span>
+    <input name="target" list="cat-choices" maxlength="40" value="{{ s.target or '' }}" placeholder="Merge into&hellip;" aria-label="Merge {{ s.label }} into">
+    <span class="buttons"><button type="submit" name="action" value="merge">Merge</button>
+    <button type="submit" name="action" value="keep" class="secondary" formnovalidate>Keep</button></span>
+  </form>
+{% endfor %}
+</div>
+{% endif %}
+
+<h2 id="uncategorized">Uncategorized spending</h2>
+{% if unc %}
+<p class="muted">The largest charges nothing could categorize. <strong>This one</strong> sets the category for that charge
+   only (a one-off like a house deposit or a check); <strong>Merchant</strong> sets it for every charge from the
+   merchant, past and future. <strong>Not spending</strong> leaves it out (money moved to savings or another account you own).</p>
+<table class="txns">
+  <thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr></thead>
+  <tbody>{% for t in unc %}<tr>
+    <td class="nowrap">{{ t.posted }}</td><td>{{ t.description }}</td><td class="muted">{{ t.account }}</td>
+    <td class="num out">{{ t.amount_cents | flow }}</td>
+    <td><form class="cat-form" method="post" action="{{ url_for('txn_category') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="txn" value="{{ t.id }}">
+      <input type="hidden" name="merchant" value="{{ t.merchant }}">
+      <input type="hidden" name="next" value="{{ url_for('categories_page') }}#uncategorized">
+      <input name="category" list="cat-choices" required maxlength="40" placeholder="Category" aria-label="Category for {{ t.description }}">
+      <button type="submit" class="secondary">This one</button>
+      <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}"
+              title="Every charge from {{ t.merchant }}{% if repeat_merchants[t.merchant] > 1 %} ({{ repeat_merchants[t.merchant] }} uncategorized){% endif %}">Merchant{% if repeat_merchants[t.merchant] > 1 %} ({{ repeat_merchants[t.merchant] }}){% endif %}</button>
+    </form></td></tr>{% endfor %}</tbody>
+</table>
+{% if unc_count > unc | length %}<p class="muted small">Showing the {{ unc | length }} largest of {{ unc_count }}.</p>{% endif %}
+{% else %}
+<p class="banner ok"><strong>Everything has a category.</strong></p>
+{% endif %}
+
+<h2>Your categories</h2>
+<p class="muted">Spending in the last {{ months }} month(s), net of refunds. <em>Also</em> lists the other spellings and
+   merged labels counted under each.</p>
+<table class="txns">
+  <thead><tr><th>Category</th><th>Also</th><th class="num">Charges</th><th class="num">Spent</th></tr></thead>
+  <tbody>{% for r in rows %}<tr><td><strong>{{ r.name }}</strong></td><td class="muted">{{ r.also | join(", ") }}</td>
+    <td class="num">{{ r.n }}</td><td class="num">{{ r.spent | money }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if idle %}<p class="muted small">No spending in this period (income labels, or not used lately): {{ idle | join(", ") }}.</p>{% endif %}
+
+{% if merges %}
+<h2>Your decisions</h2>
+<table class="compact"><tbody>{% for m in merges %}<tr>
+  <td><strong>{{ m.label }}</strong></td><td>{% if m.target %}merged into <strong>{{ m.target }}</strong>{% else %}kept separate{% endif %}</td>
+  <td class="muted nowrap">{{ m.set_at[:10] }}</td>
+  <td><form method="post" action="{{ url_for('category_merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="label" value="{{ m.label }}">
+    <button type="submit" name="action" value="undo" class="secondary">Undo</button></form></td></tr>{% endfor %}</tbody></table>
+{% endif %}
+
+{% if yours %}
+<h2>Categories you set on single charges</h2>
+<table class="txns"><tbody>{% for t in yours %}<tr>
+  <td class="nowrap">{{ t.posted }}</td><td>{{ t.description }}</td><td><strong>{{ t.category }}</strong></td>
+  <td class="num {{ 'out' if t.amount_cents < 0 }}">{{ t.amount_cents | flow }}</td>
+  <td><form method="post" action="{{ url_for('txn_category') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="txn" value="{{ t.id }}"><input type="hidden" name="category" value="">
+    <button type="submit" class="secondary">Remove</button></form></td></tr>{% endfor %}</tbody></table>
+{% endif %}
+
+{% if ruled %}
+<details class="card"><summary>Filled in by rules ({{ ruled | length }} charges, {{ ruled_total | money }})</summary>
+  <p class="muted">Statement charges nothing else categorized, recognized from words in the description. A rule's
+     category lands on one of yours where there is one (restaurants on your <em>Food</em>, say). If one is wrong, set the
+     merchant's category on the Cash flow page, or the charge's here; you can add your own rules in
+     <code>config.toml</code>.</p>
+  <table class="txns"><tbody>{% for t in ruled %}<tr><td class="nowrap">{{ t.posted }}</td><td>{{ t.description }}</td>
+    <td><strong>{{ t.category }}</strong></td><td class="num {{ 'out' if t.amount_cents < 0 }}">{{ t.amount_cents | flow }}</td>
+    <td><form class="cat-form" method="post" action="{{ url_for('txn_category') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="txn" value="{{ t.id }}">
+      <input type="hidden" name="merchant" value="{{ t.merchant }}">
+      <input type="hidden" name="next" value="{{ url_for('categories_page') }}">
+      <input name="category" list="cat-choices" required maxlength="40" placeholder="Change to" aria-label="Category for {{ t.description }}">
+      <button type="submit" class="secondary">This one</button>
+      <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}">Merchant</button>
+    </form></td></tr>{% endfor %}</tbody></table>
+</details>
+{% endif %}
+{% endblock %}

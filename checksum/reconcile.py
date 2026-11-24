@@ -73,6 +73,8 @@ class BankRow:
 class Rules:
     transfer_patterns: tuple[str, ...] = DEFAULT_TRANSFER_PATTERNS
     ignore_patterns: tuple[str, ...] = DEFAULT_IGNORE_PATTERNS
+    # [categories] rules from config.toml: (category, description regex), tried before the built-in category rules.
+    category_rules: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         self._transfer = [re.compile(p, re.I) for p in self.transfer_patterns]

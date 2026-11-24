@@ -25,7 +25,8 @@ Money in and money out, month by month, from your statements.
 - **Where the month's money went**: spending by category, its share of the month, and the **typical** amount (the
   median of earlier months that are well categorized).
 - **Give these merchants a category**: the biggest uncategorized merchants of the last three months, each with a box
-  to set its category. The choice applies to every past and future charge from that merchant.
+  to set its category. The choice applies to every past and future charge from that merchant. To categorize a single
+  charge or merge duplicate labels, use [Categories](categories.md).
 - **Largest transactions** of the month, with recurring charges shown by the name you gave them.
 - **Balances over time**: cash in bank accounts, what's owed on cards, and the difference, from each statement's
   closing balance.
@@ -33,19 +34,16 @@ Money in and money out, month by month, from your statements.
 ## Months in progress
 
 A month no statement covers yet (normally the current one) uses your **spending log** instead: money in, spending and
-the category breakdown come from its rows, the chart labels it `(log)`, a note says so, and the list of largest
+the category breakdown come from its rows (labels normalized as on [Categories](categories.md)), the chart labels it `(log)`, a note says so, and the list of largest
 transactions shows the largest spreadsheet entries. It isn't flagged as partial. When its statements are imported, the
 month switches to statement data by itself. Refund rows (a category containing "refund") reduce spending; rows in
 *Not spending* categories such as Savings are left out.
 
 ## Where categories come from
 
-In order of priority:
-
-1. **Yours**: a category you set for the merchant.
-2. **The spending log**: the category of the sheet row the transaction was matched to on Reconcile.
-3. **Learned**: the category most often used for the same merchant elsewhere (shown as *learned*).
-4. Otherwise **Uncategorized**.
+In order of priority: a category you set on the charge, then on its merchant, the matched spending-log row's, one
+learned from the same merchant, a rule recognizing the description, otherwise **Uncategorized**. Spelling variants of
+a label count as one category. The details, and how to merge labels, are on [Categories](categories.md).
 
 So the better your spending log reconciles, the better the categories, and syncing more months of the log improves older
 months too.

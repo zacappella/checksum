@@ -42,11 +42,13 @@ account and row hash).
 
 ## Spending model
 
-- Transactions set aside by the rules above (plus merchants categorized *Not spending*, *Transfer*, *Savings* and
+- Transactions set aside by the rules above (plus anything categorized *Not spending*, *Transfer*, *Savings* and
   similar) are excluded.
 - Negative amounts are spending; positive amounts are income on a bank account and refunds on a card.
-- **Category** priority: yours (per merchant) > the matched sheet row's > learned (the most common category among the
-  merchant's sheet-matched transactions) > Uncategorized. Positive amounts with no category are *Income*.
+- **Category** priority: yours for the transaction > yours for the merchant > the matched sheet row's > learned (the
+  most common category among the merchant's sheet-matched transactions) > description rules > Uncategorized. Positive
+  amounts on a bank account take a rule's category only when it's *Not spending*; otherwise, with no category, they're
+  *Income*. See [Categories](#categories) for normalization and rules.
 - **Merchant key**: the description with leading `ACH`/`POS`/`Debit` and similar words and payment-processor prefixes
   (`SQ *`, `TST*`, ...) removed, then the first two words (store codes with more digits than letters dropped).
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
@@ -54,9 +56,26 @@ account and row hash).
 - **Coverage**: the share of a month's spending that has a category.
 - **Typical**: the median of up to 6 earlier months that have some spending, at least 70% coverage, and aren't
   provisional.
-- **Provisional (in-progress) months**: a spending-log month ending after `covered_until`. Its figures come from the
+- **Provisional (in-progress) months** (sheet categories normalized like any other): a spending-log month ending after `covered_until`. Its figures come from the
   sheet rows: positive rows are income unless the category contains "refund" (then they reduce spending), negative rows
   are spending in the row's category, and *Not spending* categories are skipped. It's never marked partial.
+
+## Categories { #categories }
+
+- **Label key**: lowercase, `&` becomes "and", punctuation becomes spaces, and each word loses a plural ending
+  (`-ies` to `-y` for words over 4 letters; a final `-s` for words over 3 letters not ending in `ss`, `us` or `is`).
+  Labels with the same key are one category, displayed with the most-used spelling. The labels counted are every
+  synced spreadsheet row's, plus the categories you set on merchants and transactions.
+- **Merges** are stored by label key and followed in chains (with loop protection); *keep* stops suggestions.
+- **Suggestions** (never applied automatically), for each category not yet decided, not *Not spending*:
+    - *contains*: its key, as whole words, contains or is contained in the key of a category used at least as often;
+    - *misspelling*: a `difflib` similarity ratio of at least 0.84 with such a category;
+    - otherwise *one-off*: a spreadsheet label used exactly once (categories you typed in the app are never one-offs).
+- **Rules**: your `[categories] rules` first, then the built-in list in order (card payments and transfers, fees,
+  insurance, groceries, dining, alcohol, gas, pets, health, utilities, subscriptions, home, transportation,
+  shopping); the first match wins. Each built-in rule has a generic name and aliases ("Dining": food, restaurants,
+  eating out, ...); it lands on whichever of your categories has the generic name or an alias as its key (the most
+  used if several), else the generic name.
 
 ## Recurring charges
 

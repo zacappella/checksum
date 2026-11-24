@@ -39,6 +39,7 @@ flowchart TB
 | `config.py` | `config.toml` parsing and validation |
 | `reconcile.py` | Matching sheet rows to transactions; transfers and set-aside rules; findings with fingerprints |
 | `analytics.py` | Spending model, categories, monthly flows, recurring charges, insights |
+| `categories.py` | Category label normalization, merge suggestions, built-in description rules |
 | `web/__init__.py` | The Flask app: security guard, routes, theme, auto-sync, `serve` |
 | `web/charts.py` | Server-drawn SVG charts (bars, lines, sparklines, meters) |
 | `web/analysis.py` | Single-PDF analysis for the upload page |
@@ -60,6 +61,8 @@ in `store.py`. Current schema version: **6**.
 | `sheet_reviews` | Decisions on spending-log problems |
 | `recon_reviews` | Decisions on reconciliation findings |
 | `merchant_categories` | Categories you assigned to merchants |
+| `txn_categories` | Categories you assigned to single transactions (account + row hash) |
+| `category_merges` | Your label decisions: merged into another category, or kept separate (keyed by normalized label) |
 | `recurring_names` | Names you gave recurring charges (merchant + usual amount) |
 | `insight_reviews` | Dismissed or snoozed insights |
 

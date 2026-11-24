@@ -299,8 +299,69 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                month_label=month_label, any_partial=any(a.flows[m].partial for m in shown))
 
     def category_choices(a) -> list[str]:
-        names = {c for c in a.categories if c != analytics.UNCATEGORIZED}
-        return sorted(names) + ["Not spending"]
+        names = {c for c in a.categories + a.categorizer.categories()
+                 if c != analytics.UNCATEGORIZED and not analytics.not_spending(c)}
+        return sorted(names, key=str.lower) + ["Not spending"]
+
+    @app.get("/categories")
+    def categories_page():
+        a = analysis()
+        cz = a.categorizer
+        recent = set(a.months[-12:])
+        counted = [t for t in a.txns if t.flow in ("spending", "refund")]
+        totals, counts = Counter(), Counter()
+        for t in counted:
+            if t.month in recent:
+                totals[t.category] -= t.amount_cents
+                counts[t.category] += 1
+        spellings: dict[str, list[str]] = {}
+        for label, n in sorted(cz.labels.items(), key=lambda kv: -kv[1]):
+            spellings.setdefault(cz.canonical(label), []).append(label)
+        names = [c for c in sorted(set(totals) | set(spellings), key=lambda c: (-totals.get(c, 0), c.lower()))
+                 if c != analytics.UNCATEGORIZED and not analytics.not_spending(c)]
+        rows = [dict(name=c, spent=totals[c], n=counts[c], also=[x for x in spellings.get(c, []) if x != c])
+                for c in names if counts.get(c)]
+        idle = sorted((c for c in names if not counts.get(c)), key=str.lower)  # income labels, or unused lately
+        suggestions = [dict(x, spent=totals.get(x["label"], 0), charges=counts.get(x["label"], 0))
+                       for x in cz.suggestions()]
+        unc = sorted((t for t in counted if t.flow == "spending" and t.category == analytics.UNCATEGORIZED),
+                     key=lambda t: t.amount_cents)
+        by_merchant = Counter()
+        for t in unc:
+            by_merchant[t.merchant] += 1
+        ruled = sorted((t for t in counted if t.category_source == "rule"), key=lambda t: t.amount_cents)
+        yours = sorted((t for t in a.txns if t.category_source == "txn"), key=lambda t: t.posted, reverse=True)
+        return render_template("categories.html", rows=rows, idle=idle, suggestions=suggestions, merges=store().category_merges(),
+                               unc=unc[:25], unc_total=-sum(t.amount_cents for t in unc), unc_count=len(unc),
+                               repeat_merchants=by_merchant, ruled=ruled, ruled_total=-sum(t.amount_cents for t in ruled),
+                               yours=yours, categories=category_choices(a), months=len(recent))
+
+    @app.post("/categories/merge")
+    def category_merge():
+        f = request.form
+        action = f.get("action")
+        if action not in ("merge", "keep", "undo"):
+            abort(400, "Unknown action.")
+        try:
+            if action == "merge" and not (f.get("target") or "").strip():
+                raise StoreError("Choose the category to merge it into.")
+            store().set_category_merge(f.get("label", ""), f.get("target") if action == "merge" else None,
+                                       keep=action == "keep")
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(safe_back(f.get("next"), url_for("categories_page")))
+
+    @app.post("/transactions/category")
+    def txn_category():
+        try:
+            txn_id = int(request.form.get("txn", ""))
+        except ValueError:
+            abort(400, "Unknown transaction.")
+        try:
+            store().set_txn_category(txn_id, request.form.get("category", ""))
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(safe_back(request.form.get("next"), url_for("categories_page")))
 
     @app.post("/merchants/category")
     def merchant_category():
@@ -429,12 +490,17 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         if counts["open"]:
             attention.append(("warn", f"{counts['open']} spending-log row(s) to review.", url_for("sheet_issues"), "Review"))
         if st.analysis_ready():
-            ideas = [i for i in analytics.insights(analysis()) if i.fingerprint not in st.insight_decisions()]
+            a = analysis()
+            ideas = [i for i in analytics.insights(a) if i.fingerprint not in st.insight_decisions()]
             saving = sum(i.annual_cents for i in ideas)
             if ideas:
                 attention.append(("info", f"{len(ideas)} idea(s) for spending less" +
                                   (f", worth about {charts.money(saving)} a year." if saving else "."),
                                   url_for("insights_page"), "Insights"))
+            labels = a.categorizer.suggestions()
+            if labels:
+                attention.append(("info", f"{len(labels)} category label(s) that may be duplicates or one-offs.",
+                                  url_for("categories_page") + "#review", "Categories"))
         if counts["confirmed"]:
             attention.append(("warn", f"{counts['confirmed']} spending-log row(s) you marked as needing a fix in the sheet.",
                               url_for("sheet_issues", status="confirmed"), "See them"))

@@ -54,6 +54,13 @@ income_categories = ["Income", "Paycheck"]
 #                      "\\binternet transfer from account\\b", "\\bautopay\\b"]
 # ignore_patterns = ["^dividend deposit\\b"]
 
+[categories]
+# Categories for statement transactions nothing else categorized, by description (case-insensitive regexes). They're
+# tried before the built-in rules (restaurants, gas stations, insurers...). The category can be one of yours.
+# [categories.rules]
+# "Pet Care" = "kibble barn|happy paws"
+# "Not spending" = "venmo cashout"
+
 [statements]
 # Where you save statement PDFs: the default folder for "Import a folder" in the web UI.
 # folder = "~/Documents/Bank Statements/2026"
@@ -161,11 +168,12 @@ def load_reconcile_rules(path: Path | None = None):
 
     path = path or config_path()
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8")).get("reconcile") or {}
+        whole = tomllib.loads(path.read_text(encoding="utf-8"))
     except OSError:
-        data = {}
+        whole = {}
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path} is not valid TOML: {e}")
+    data = whole.get("reconcile") or {}
     unknown = set(data) - {"transfer_patterns", "ignore_patterns"}
     if unknown:
         raise ConfigError(f"Unknown [reconcile] setting(s): {', '.join(sorted(unknown))}.")
@@ -180,7 +188,28 @@ def load_reconcile_rules(path: Path | None = None):
             except re.error as e:
                 raise ConfigError(f"[reconcile] {key}: {p!r} is not a valid pattern ({e}).")
         out[key] = tuple(pats)
+    out["category_rules"] = _category_rules(whole.get("categories") or {})
     return Rules(**out)
+
+
+def _category_rules(data: dict) -> tuple[tuple[str, str], ...]:
+    """[categories] rules = {"Category" = "regex", ...}."""
+    unknown = set(data) - {"rules"}
+    if unknown:
+        raise ConfigError(f"Unknown [categories] setting(s): {', '.join(sorted(unknown))}.")
+    rules = data.get("rules") or {}
+    if not isinstance(rules, dict):
+        raise ConfigError('[categories] rules must be a table: "Category" = "pattern".')
+    out = []
+    for cat, pat in rules.items():
+        if not isinstance(pat, str) or not cat.strip() or len(cat.strip()) > 40:
+            raise ConfigError(f"[categories.rules] {cat!r} must be a category name (up to 40 characters) = \"pattern\".")
+        try:
+            re.compile(pat)
+        except re.error as e:
+            raise ConfigError(f"[categories.rules] {cat!r}: {pat!r} is not a valid pattern ({e}).")
+        out.append((cat.strip(), pat))
+    return tuple(out)
 
 
 def load_statements_folder(path: Path | None = None) -> Path | None:

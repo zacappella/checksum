@@ -16,7 +16,7 @@ Each idea shows an estimated **yearly saving** (when there is one), an explanati
 | **Spike** | A category in the latest month is at least 30% and $50 above its typical month (needs two well-categorized earlier months). For a month in progress, the figures come from your spending log, and the idea says so | None: it's informational |
 | **Habit** | Six or more purchases under $25 at one merchant in 90 days | Half of the yearly amount |
 | **Recurring** | Smaller recurring charges (under $100 a month, not loans, rent or utilities), listed with their total | None: a reminder to review them |
-| **Data** | Spending with no category | None: categorize to improve the other ideas |
+| **Data** | Spending with no category, linking to [Categories](categories.md) | None: categorize to improve the other ideas |
 
 ## Deciding
 

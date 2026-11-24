@@ -16,7 +16,9 @@ What a log adds:
 
 - [Reconcile](reconcile.md): what you logged checked against what the bank shows;
 - categories: most transactions get theirs from the spreadsheet row they match, and other charges from the same
-  merchant learn it. Without a log, only merchants you categorize yourself on [Cash flow](cash-flow.md) have one.
+  merchant learn it. Without a log, categories come from the built-in description rules and from what you set on
+  [Categories](categories.md). Labels typed slightly differently are counted together, and likely duplicates are
+  suggested for merging there.
 
 **Skipping months is fine too.** Months with statements but no spending-log tab (before you started logging, or a month
 you didn't log) simply aren't reconciled; Reconcile lists them as *not tracked*, and they count everywhere else as usual.

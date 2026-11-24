@@ -133,9 +133,9 @@ class TestRecurringAndInsights(unittest.TestCase):
         self.assertEqual([i for i in insights(self.analysis(noisy, cats=cats)) if i.kind == "spike"], [])
 
     def test_small_purchases_and_uncategorized(self):
-        bank = [T(CARD, 2026, 10, d, -650, "BURGER BARN F54321") for d in (1, 5, 9, 14, 19, 25)]
+        bank = [T(CARD, 2026, 10, d, -650, "BLUE MOOSE F54321") for d in (1, 5, 9, 14, 19, 25)]
         found = {i.kind: i for i in insights(self.analysis(bank))}
-        self.assertEqual(found["small_purchases"].title, "Burger Barn: 6 small purchases in 90 days")
+        self.assertEqual(found["small_purchases"].title, "Blue Moose: 6 small purchases in 90 days")
         self.assertEqual(found["small_purchases"].annual_cents, 3900 * 365 // 90 // 2)
         self.assertIn("$39.00 of spending has no category", found["uncategorized"].title)
 

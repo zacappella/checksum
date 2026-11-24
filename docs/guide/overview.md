@@ -27,6 +27,7 @@ Each item links to the page where you resolve it:
 - **Accounts without statements.**
 - **Spending-log sync**: never synced, the last sync failed (with the reason), or not synced for 7 days.
 - **Ideas for spending less**, with their estimated yearly value, from [Insights](insights.md).
+- **Category labels to review**: likely duplicates and one-off labels, on [Categories](categories.md#labels-to-review).
 
 When nothing is waiting, the list is replaced by *Nothing needs your attention*.
 

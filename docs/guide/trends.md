@@ -12,7 +12,7 @@ Changes above 20% are highlighted.
 
 - **Typical** is the median of earlier months, so one unusual month (a big purchase) doesn't skew it.
 - Only months where at least **70% of spending has a category** count toward typical. The pills at the top show each
-  month's coverage; months below 70% are marked. Categorizing merchants on [Cash flow](cash-flow.md) brings older months
+  month's coverage; months below 70% are marked. Categorizing merchants on [Cash flow](cash-flow.md) or charges on [Categories](categories.md) brings older months
   in.
 - A typical based on fewer than three months is marked *tentative* (†).
 - A month with no statements yet is shown from your **spending log** (its pill says *from your log*). It's compared

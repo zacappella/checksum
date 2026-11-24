@@ -6,8 +6,10 @@ What counts:
     reversed charges, configured patterns), so a card purchase counts once: when it's made, not when the card is paid;
   * negative amounts are spending; positive amounts are income on a bank account and refunds on a card (a refund
     reduces spending in its category);
-  * a transaction's category is, in order: the category you assigned to its merchant, the category of the spending-log
-    row it was matched to, the category most often used for the same merchant, else "Uncategorized".
+  * a transaction's category is, in order: the category you gave that transaction, the category you assigned to its
+    merchant, the category of the spending-log row it was matched to, the category most often used for the same
+    merchant, a built-in or config rule matching its description, else "Uncategorized". Every label then goes through
+    category normalization (see categories.py), so "Health care" and "health care " are one category.
 """
 from __future__ import annotations
 
@@ -19,12 +21,9 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from .categories import NOT_SPENDING_LABELS as NOT_SPENDING, UNCATEGORIZED, Categorizer, not_spending
 from .reconcile import BankRow, Rules, classify_bank, reconcile
 
-UNCATEGORIZED = "Uncategorized"
-# Categories meaning "this isn't spending or income" (money moving to savings, investments or your other accounts).
-NOT_SPENDING = {"not spending", "transfer", "transfers", "savings", "transfer from savings", "transfer to savings",
-                "investment", "investments"}
 PARTIAL_MIN_MONTHLY = 5000  # an account spending less than this a month on average can't make a month "partial"
 COVERAGE_FOR_BASELINE = 0.7  # a month only counts toward "typical" if this share of its spending has a category
 
@@ -74,10 +73,11 @@ class Txn:
     merchant: str
     flow: str  # spending | income | refund | excluded
     category: str = UNCATEGORIZED
-    category_source: str = "none"  # yours | sheet | learned | none
+    category_source: str = "none"  # txn | yours | sheet | learned | rule | none
     excluded_why: str = ""
     sheet_links: list = field(default_factory=list)  # spending-log rows this charge matched: (vendor, category, monthly?)
     label: str | None = None  # your name for the recurring charge it belongs to
+    row_hash: str = ""
 
     @property
     def month(self) -> str:
@@ -172,6 +172,7 @@ class Analysis:
     recurring: list[Recurring]
     provisional_rows: dict[str, list] = field(default_factory=dict)  # month -> spending-log rows behind its figures
     covered_until: date | None = None
+    categorizer: Categorizer = field(default_factory=Categorizer)
 
     @property
     def categories(self) -> list[str]:
@@ -202,10 +203,12 @@ def _fp(*parts: str) -> str:
 def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sheet=None, sheet_months=None,
           rules: Rules | None = None, merchant_categories: dict[str, str] | None = None,
           recurring_names: list[tuple[str, int | None, str]] | None = None,
-          covered_until: date | None = None) -> Analysis:
+          covered_until: date | None = None, categorizer: Categorizer | None = None,
+          txn_categories: dict[tuple[int, str], str] | None = None) -> Analysis:
     """bank_rows: dicts with id, account_id, account, kind, posted (date), amount_cents, description.
     statements: dicts with account, kind, period_start, period_end (dates), closing_cents."""
     rules = rules or Rules()
+    cz = categorizer or Categorizer()
     rows = [BankRow(f"{r['account_id']}|{r['id']}", r["id"], r["account_id"], r["account"], r["posted"],
                     r["amount_cents"], r["description"]) for r in bank_rows]
     excluded = classify_bank(rows, rules)
@@ -219,9 +222,11 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         else:
             flow = "income" if kinds[r["account_id"]] == "bank" else "refund"
         txns.append(Txn(r["id"], r["account_id"], r["account"], r["kind"], r["posted"], r["amount_cents"],
-                        r["description"], merchant_key(r["description"]), flow, excluded_why=excluded.get(b.key, "")))
+                        r["description"], merchant_key(r["description"]), flow, excluded_why=excluded.get(b.key, ""),
+                        row_hash=r.get("row_hash", "")))
 
-    # Categories: yours > the matched spending-log row's > learned from the same merchant.
+    # Categories: this transaction's > its merchant's (both yours) > the matched spending-log row's > learned from the
+    # same merchant > a description rule. All normalized, so spelling variants count as one category.
     by_id = {t.id: t for t in txns}
     if sheet and sheet_months:
         for res in reconcile(sheet, bank_for_sheet or rows, sheet_months, rules).values():
@@ -232,20 +237,28 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
                         continue
                     t.sheet_links.append((m.sheet.vendor, m.sheet.category, not m.sheet.day_known))
                     if m.sheet.category:
-                        t.category, t.category_source = m.sheet.category.strip(), "sheet"
+                        t.category, t.category_source = cz.canonical(m.sheet.category), "sheet"
     learned: dict[str, Counter] = defaultdict(Counter)
     for t in txns:
         if t.category_source == "sheet":
             learned[t.merchant][t.category] += 1
     for t in txns:
+        own = (txn_categories or {}).get((t.account_id, t.row_hash))
         mine = (merchant_categories or {}).get(t.merchant)
-        if mine:
-            t.category, t.category_source = mine, "yours"
+        if own:
+            t.category, t.category_source = cz.canonical(own), "txn"
+        elif mine:
+            t.category, t.category_source = cz.canonical(mine), "yours"
         elif t.category_source == "none" and learned.get(t.merchant):
             t.category, t.category_source = learned[t.merchant].most_common(1)[0][0], "learned"
-        elif t.category_source == "none" and t.flow == "income":
-            t.category = "Income"
-        if t.flow != "excluded" and t.category.strip().lower() in NOT_SPENDING:
+        elif t.category_source == "none" and t.flow != "excluded":
+            ruled = cz.from_rules(t.description)
+            # Money in is income unless a rule says it's money moving between accounts.
+            if ruled and (t.flow != "income" or not_spending(ruled)):
+                t.category, t.category_source = ruled, "rule"
+            elif t.flow == "income":
+                t.category = "Income"
+        if t.flow != "excluded" and not_spending(t.category):
             t.flow, t.excluded_why = "excluded", f"category {t.category!r} (not spending)"
 
     counted = [t for t in txns if t.flow != "excluded"]
@@ -273,8 +286,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         f = flows[m] = MonthFlow(m, provisional=True)
         rows = provisional_rows[m] = [s for s in sheet if f"{s.year:04d}-{s.month:02d}" == m]
         for s in rows:
-            cat = (s.category or "").strip() or UNCATEGORIZED
-            if cat.lower() in NOT_SPENDING:
+            cat = cz.canonical(s.category)
+            if not_spending(cat):
                 continue
             if s.amount_cents > 0 and "refund" not in cat.lower():  # a refund reduces spending
                 f.income += s.amount_cents
@@ -318,7 +331,7 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         kinds_by_name[s["account"]] = s["kind"]
 
     return Analysis(txns, months, flows, dict(balances), kinds_by_name, find_recurring(counted, recurring_names),
-                    provisional_rows, covered_until)
+                    provisional_rows, covered_until, cz)
 
 
 def find_recurring(txns: list[Txn], names: list[tuple[str, int | None, str]] | None = None) -> list[Recurring]:
@@ -470,7 +483,8 @@ def insights(a: Analysis) -> list[Insight]:
     if unc:
         top = unc.most_common(5)
         out.append(Insight("uncategorized", f"{fmt(sum(unc.values()))} of spending has no category",
-                           "Categorize the biggest merchants on the Cash flow page so trends and ideas cover them: "
+                           "Categorize the biggest merchants (or single transactions) on the Categories page so trends "
+                           "and ideas cover them: "
                            + ", ".join(f"{title(m)} {fmt(v)}" for m, v in top) + ".", 0, _fp("uncategorized")))
     order = {"fee": 0, "price_up": 1, "spike": 2, "small_purchases": 3, "recurring": 4, "uncategorized": 5}
     return sorted(out, key=lambda i: (order[i.kind], -i.annual_cents))

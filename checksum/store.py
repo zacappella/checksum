@@ -150,6 +150,24 @@ CREATE TABLE recurring_names (
   set_at TEXT NOT NULL,
   UNIQUE (merchant, anchor_cents)
 );
+""", """
+-- Your decisions on category labels: merge a label (any spelling: keyed by its normalized form) into another
+-- category, or keep it separate (target NULL), which also stops it being suggested.
+CREATE TABLE category_merges (
+  label_key TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  target TEXT,
+  set_at TEXT NOT NULL
+);
+-- A category for one transaction (a one-off like a house deposit), by account and content hash so it survives
+-- re-importing the statement. Wins over every other category.
+CREATE TABLE txn_categories (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  row_hash TEXT NOT NULL,
+  category TEXT NOT NULL,
+  set_at TEXT NOT NULL,
+  PRIMARY KEY (account_id, row_hash)
+);
 """]
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -510,7 +528,8 @@ class Store:
         from .analytics import build
 
         bank = [dict(id=r["id"], account_id=r["account_id"], account=r["name"], kind=r["kind"],
-                     posted=date.fromisoformat(r["posted"]), amount_cents=r["amount_cents"], description=r["description"])
+                     posted=date.fromisoformat(r["posted"]), amount_cents=r["amount_cents"], description=r["description"],
+                     row_hash=r["row_hash"])
                 for r in self.conn.execute("""SELECT t.*, a.name, a.kind FROM bank_txns t JOIN accounts a ON a.id = t.account_id
                                               ORDER BY t.posted, t.id""")]
         statements = [dict(account=r["name"], kind=r["kind"], period_start=date.fromisoformat(r["period_start"]),
@@ -518,7 +537,71 @@ class Store:
                       for r in self.conn.execute("SELECT s.*, a.name, a.kind FROM statements s JOIN accounts a ON a.id = s.account_id")]
         sheet, sheet_bank, months = self.recon_inputs()
         return build(bank, statements, sheet, sheet_bank, months, rules, self.merchant_categories(), self.recurring_names(),
-                     self.statements_cover_until())
+                     self.statements_cover_until(), self.categorizer(rules), self.txn_categories())
+
+    def categorizer(self, rules=None):
+        """Category normalization from every label in use and your merge decisions."""
+        from collections import Counter
+
+        from .categories import KEEP, Categorizer
+
+        labels, chosen = Counter(), set()
+        for table in ("sheet_entries", "merchant_categories", "txn_categories"):
+            for r in self.conn.execute(f"SELECT category AS c, COUNT(*) AS n FROM {table} GROUP BY category"):
+                if r["c"] and r["c"].strip():
+                    labels[r["c"].strip()] += r["n"]
+                    if table != "sheet_entries":
+                        chosen.add(r["c"].strip())
+        merges = {}
+        for r in self.conn.execute("SELECT * FROM category_merges"):
+            merges[r["label_key"]] = r["target"] if r["target"] else KEEP
+            if r["target"]:
+                labels[r["target"]] += 0  # a target you typed is a category even before anything uses it
+        return Categorizer(labels, merges, tuple(getattr(rules, "category_rules", ()) or ()), chosen=frozenset(chosen))
+
+    def category_merges(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM category_merges ORDER BY label COLLATE NOCASE"))
+
+    def set_category_merge(self, label: str, target: str | None, *, keep: bool = False) -> None:
+        """Merge `label` (every spelling of it) into `target`, keep it separate (keep=True), or forget the decision
+        (no target, keep False)."""
+        from .categories import label_key
+
+        label, target = (label or "").strip(), (target or "").strip()
+        key = label_key(label)
+        if not key or len(label) > 60:
+            raise StoreError("Unknown category.")
+        if len(target) > 40:
+            raise StoreError("Category names are at most 40 characters.")
+        if target and label_key(target) == key and not keep:
+            raise StoreError(f"{label!r} and {target!r} are already the same category.")
+        with self.conn:
+            if not target and not keep:
+                self.conn.execute("DELETE FROM category_merges WHERE label_key=?", (key,))
+                return
+            self.conn.execute("""INSERT INTO category_merges (label_key, label, target, set_at) VALUES (?,?,?,?)
+                                 ON CONFLICT (label_key) DO UPDATE SET label=excluded.label, target=excluded.target,
+                                 set_at=excluded.set_at""", (key, label, None if keep else target, _now()))
+
+    def txn_categories(self) -> dict[tuple[int, str], str]:
+        return {(r["account_id"], r["row_hash"]): r["category"] for r in self.conn.execute("SELECT * FROM txn_categories")}
+
+    def set_txn_category(self, txn_id: int, category: str | None) -> None:
+        """A category for one transaction (empty removes it)."""
+        category = (category or "").strip()
+        r = self.conn.execute("SELECT account_id, row_hash FROM bank_txns WHERE id=?", (txn_id,)).fetchone()
+        if r is None:
+            raise StoreError("Unknown transaction.")
+        if len(category) > 40:
+            raise StoreError("Category names are at most 40 characters.")
+        with self.conn:
+            if not category:
+                self.conn.execute("DELETE FROM txn_categories WHERE account_id=? AND row_hash=?",
+                                  (r["account_id"], r["row_hash"]))
+            else:
+                self.conn.execute("""INSERT INTO txn_categories (account_id, row_hash, category, set_at) VALUES (?,?,?,?)
+                                     ON CONFLICT (account_id, row_hash) DO UPDATE SET category=excluded.category,
+                                     set_at=excluded.set_at""", (r["account_id"], r["row_hash"], category, _now()))
 
     def recurring_names(self) -> list[tuple[str, int | None, str]]:
         return [(r["merchant"], r["anchor_cents"], r["name"]) for r in self.conn.execute("SELECT * FROM recurring_names")]

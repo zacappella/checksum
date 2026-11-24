@@ -16,7 +16,7 @@
   <div class="insight-head"><span class="chip">{{ icons[i.kind] }}</span>
     {% if i.annual_cents %}<span class="save">save ~{{ i.annual_cents | money }}/yr</span>{% endif %}</div>
   <h2>{{ i.title }}</h2>
-  <p>{{ i.detail }}</p>
+  <p>{{ i.detail }}{% if i.kind == "uncategorized" %} <a href="{{ url_for('categories_page') }}#uncategorized">Open Categories</a>{% endif %}</p>
   {% if i.evidence %}
   <details><summary>The charges behind this ({{ i.evidence | length }})</summary>
     <table class="compact"><tbody>{% for t in i.evidence %}<tr><td class="nowrap">{{ t.posted }}</td><td>{% if t.label %}<strong>{{ t.label }}</strong> &middot; {% endif %}{{ t.description }}</td>
