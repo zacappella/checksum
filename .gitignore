@@ -36,3 +36,6 @@ checksum/institutions/local_*.py
 site/
 .zensical-check.toml
 .docs-check/
+
+# Screenshots made for review, not docs
+review/

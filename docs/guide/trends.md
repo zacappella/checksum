@@ -7,7 +7,8 @@ How spending is changing, and the charges that come back every month.
 
 ## Categories over time
 
-Each category over the last six months as a sparkline, this month's amount, its **typical** month and the change.
+Each category over the last six months as a sparkline (choose *6 months*, *12 months*, *24 months* or *All* at the
+top), this month's amount, its **typical** month, the same month **a year ago**, and the change.
 Changes above 20% are highlighted.
 
 - **Typical** is the median of earlier months, so one unusual month (a big purchase) doesn't skew it.

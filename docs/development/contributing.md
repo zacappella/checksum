@@ -32,15 +32,20 @@ Run the app with automatic reloads while you edit code, templates or styles:
 ## Demo data { #demo-data }
 
 `scripts/seed_demo.py` builds a data folder for a **fictional** household: Alex and Sam, with accounts at Maple Credit
-Union, Summit Bank and Orbit Financial, six months of statements and a matching spending log. It's designed to show
+Union, Summit Bank and Orbit Financial, six months of statements and a matching spending log (plus, with
+`--years 5`, statement history back to five years ago). It's designed to show
 every feature: recurring bills with a price increase, a card annual fee, a coffee habit, a grocery spike, transfers and
 card payments, a reversed charge, a split charge, and spending-log typos, a duplicate row, cash purchases and an
 unlogged charge.
 
 ```bash
-.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo
+.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo --years 5
 CHECKSUM_HOME=/tmp/checksum-demo .venv/bin/python -m checksum serve
 ```
+
+`--years 5` adds the statement history the multi-year views need: raises and inflation, rent and then a mortgage, a
+car loan, seasonal bills, December gifts and summer trips, a subscription whose price keeps rising, and a card opened
+part-way (Sam's, in 2024). The documentation screenshots are taken from this five-year demo.
 
 Statements go through the normal balance-checked import and the spending log through the normal CSV sync. The script
 refuses to write into your real data folder.
@@ -48,7 +53,7 @@ refuses to write into your real data folder.
 ## Screenshots
 
 ```bash
-.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo --force
+.venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo --years 5 --force
 .venv/bin/python scripts/docs_screenshots.py --home /tmp/checksum-demo --out docs/assets/screenshots
 ```
 

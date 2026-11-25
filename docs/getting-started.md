@@ -50,7 +50,7 @@ Set `CHECKSUM_HOME` to use a different folder, for example to try the demo data.
 
 !!! tip "Try it with demo data first"
     ```bash
-    .venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo
+    .venv/bin/python scripts/seed_demo.py --home /tmp/checksum-demo --years 5
     CHECKSUM_HOME=/tmp/checksum-demo .venv/bin/python -m checksum serve
     ```
     This gives you the same fictional household as the screenshots, without touching your own data.

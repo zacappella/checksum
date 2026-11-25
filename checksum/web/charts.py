@@ -42,12 +42,13 @@ def _attr(v: float) -> str:
 
 def bars(labels: list[str], series: list[tuple[str, str, list[int | None]]], *, line: tuple[str, str, list[int]] | None = None,
          marks: set[int] | None = None, highlight: int | None = None, title: str = "", height: int = 240,
-         width: int = 760) -> Markup:
+         width: int = 760, lines: list[tuple[str, str, list[int | None]]] | None = None) -> Markup:
     """Grouped bars per label (e.g. income and spending per month), optional line overlay (e.g. net).
     marks: indexes of labels to flag (drawn with a dashed outline, e.g. partial months).
     highlight: the index of the label being looked at (shaded behind its bars, label in bold)."""
     pad_l, pad_r, pad_t, pad_b = 56, 12, 14, 30
-    vals = [v for _, _, vs in series for v in vs if v is not None] + ([v for v in line[2]] if line else []) + [0]
+    all_lines = ([line] if line else []) + list(lines or [])
+    vals = [v for _, _, vs in series for v in vs if v is not None] + [v for _, _, vs in all_lines for v in vs if v is not None] + [0]
     lo, hi = min(vals), max(vals)
     ticks = _ticks(lo, hi)
     lo, hi = min(ticks[0], lo), max(ticks[-1], hi)
@@ -77,15 +78,25 @@ def bars(labels: list[str], series: list[tuple[str, str, list[int | None]]], *, 
             top, bot = sorted((y(v), y(0)))
             out.append(f'<rect class="bar {css}" x="{_attr(gx + j * bw)}" y="{_attr(top)}" width="{_attr(bw - 2)}" '
                        f'height="{_attr(max(bot - top, 1))}" rx="3"><title>{escape(lab)} · {escape(name)}: {escape(money(v))}</title></rect>')
+        if n > 12 and i % -(-n // 12) and i != highlight:
+            continue  # many bars: label every few, so the labels don't overlap
         out.append(f'<text class="axis{" hl-label" if i == highlight else ""}" x="{_attr(pad_l + i * group + group / 2)}" y="{height - 9}" text-anchor="middle">'
                    f'{escape(lab)}{"*" if marks and i in marks else ""}</text>')
-    if line:
-        name, css, vs = line
-        pts = [(pad_l + i * group + group / 2, y(v), v) for i, v in enumerate(vs)]
-        out.append(f'<polyline class="line {css}" points="{" ".join(f"{_attr(px)},{_attr(py)}" for px, py, _ in pts)}"/>')
-        for i, (px, py, v) in enumerate(pts):
-            out.append(f'<circle class="dot {css}" cx="{_attr(px)}" cy="{_attr(py)}" r="4"><title>{escape(labels[i])} · '
-                       f'{escape(name)}: {escape(money(v))}</title></circle>')
+    for name, css, vs in all_lines:  # None leaves a gap (e.g. a rolling average before there's enough history)
+        pts = [(i, pad_l + i * group + group / 2, None if v is None else y(v), v) for i, v in enumerate(vs)]
+        run: list[tuple] = []
+        for p in pts + [(None, 0, None, None)]:
+            if p[2] is None:
+                if len(run) > 1:
+                    out.append(f'<polyline class="line {css}" points="{" ".join(f"{_attr(px)},{_attr(py)}" for _, px, py, _ in run)}"/>')
+                run = []
+            else:
+                run.append(p)
+        dot = 4 if len(vs) <= 36 else 0  # dense charts: the line alone
+        for i, px, py, v in pts:
+            if py is not None:
+                out.append(f'<circle class="dot {css}" cx="{_attr(px)}" cy="{_attr(py)}" r="{dot or 2.5}"><title>{escape(labels[i])} · '
+                           f'{escape(name)}: {escape(money(v))}</title></circle>')
     out.append("</svg>")
     return Markup("".join(out))
 

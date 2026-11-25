@@ -1,8 +1,8 @@
 # Cash flow
 
-Money in and money out, from your statements, for one month or a whole year. The **Month | Year** switch at the top
-changes the view; the arrows next to it step to the previous or next month (or year), and the menu jumps to any of
-them.
+Money in and money out, from your statements, for one month, a year, or any range of months over several years. The
+**Month | Year | Range** switch at the top changes the view; in the month and year views, the arrows next to it step to
+the previous or next month (or year), and the menu jumps to any of them.
 
 ![Cash flow, one month](../assets/screenshots/cashflow.png#only-light)
 ![Cash flow, one month](../assets/screenshots/cashflow-dark.png#only-dark)
@@ -95,10 +95,38 @@ Only in the month view:
   closing balance.
 
 Switching keeps your place: from a month, *Year* opens that month's year; from a year, *Month* opens the year's latest
-month. The year view of the current year is the year so far.
+month. The year view of the current year is the year so far. The month view's categories also show the **same month
+last year**.
 
 ![Cash flow, one year](../assets/screenshots/cashflow-year.png#only-light)
 ![Cash flow, one year](../assets/screenshots/cashflow-year-dark.png#only-dark)
+
+## Several years: the Range view { #range }
+
+*Range* adds up any run of months: **12 months** (the last 12, so always a full year), **24 months**, **5 years**,
+**All**, or any *from* and *to* month. Everything works as in the other views (tiles, categories that open to their
+charges, money in, Saved vs your balances), with spending also shown per month on average.
+
+- **Grouping**: the chart and its table go *by month* up to 24 months and *by year* beyond that; switch between
+  *Month*, *Quarter* and *Year* above the chart. A year or quarter only partly covered says so (*2021 Dec*,
+  *2026 Jan-Nov*).
+- **12-month average**: grouped by month, a dashed line shows the average monthly spending over the 12 months up to
+  each one. It smooths out the seasons (holidays, insurance, power bills), so it's the honest long-term trend.
+- Accounts that started part-way through the range are named under the heading.
+
+![Cash flow, five years](../assets/screenshots/cashflow-range.png#only-light)
+![Cash flow, five years](../assets/screenshots/cashflow-range-dark.png#only-dark)
+
+## Year by year { #years }
+
+The year view (as *Compared with* the year before) and any range longer than 12 months show spending by category for
+each calendar year, with a **change** column that compares the latest year with the year before **like for like**: a
+year that's still under way (say January to November) is compared with the same months of the year before, never with a
+whole year. A category with nothing the year before is marked *new*.
+
+Adding an account partway (a partner's card, say) makes later years look higher. *Compare only accounts present in every
+year* leaves out accounts that don't have transactions in each of the years (and months that come from the spending
+log, which has no accounts), so the comparison is fair.
 
 ## Checking a category's charges { #charges }
 

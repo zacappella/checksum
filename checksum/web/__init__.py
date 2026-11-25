@@ -257,14 +257,37 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     @app.get("/cashflow")
     def cashflow():
-        """One month (?month=YYYY-MM, the default view) or one year (?view=year&year=YYYY), laid out the same way."""
+        """One month (?month=YYYY-MM, the default view), one year (?view=year&year=YYYY) or a range of months
+        (?view=range&span=12|24|all, or span=custom&from=YYYY-MM&to=YYYY-MM), all laid out the same way."""
         a = analysis()
         if not a.months:
             return render_template("cashflow.html", empty=True)
         years = sorted({m[:4] for m in a.months}, reverse=True)
         args = request.args
-        view = "year" if args.get("view") == "year" else "month"
-        if view == "year":
+        view = args.get("view") if args.get("view") in ("year", "range") else "month"
+        span = None
+        if view == "range":
+            span = args.get("span") or ("custom" if args.get("from") else "12")
+            if span == "custom":
+                lo, hi = args.get("from") or a.months[0], args.get("to") or a.months[-1]
+                if lo not in a.flows or hi not in a.flows:
+                    abort(404, "No data for that range.")
+                lo, hi = min(lo, hi), max(lo, hi)
+                ms = [m for m in a.months if lo <= m <= hi]
+                place = {"view": "range", "span": "custom", "from": lo, "to": hi}
+            elif span == "all":
+                ms = list(a.months)
+                place = dict(view="range", span="all")
+            elif span.isdigit() and int(span) > 0:
+                ms = a.months[-int(span):]
+                place = dict(view="range", span=span)
+            else:
+                abort(404, "Unknown range.")
+            month, year = None, ms[-1][:4]
+            prev = nxt = None
+            heading = f"{month_name(ms[0])} to {month_name(ms[-1])}"
+            switch = dict(month=dict(month=ms[-1]), year=dict(view="year", year=year), range=place)
+        elif view == "year":
             year = args.get("year") or (args.get("month") or "")[:4] or years[0]
             if year not in years:
                 abort(404, "No data for that year.")
@@ -274,7 +297,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             i = years.index(year)
             prev = dict(view="year", year=years[i + 1]) if i + 1 < len(years) else None
             nxt = dict(view="year", year=years[i - 1]) if i > 0 else None
-            switch = dict(month=dict(month=ms[-1]), year=place)
+            switch = dict(month=dict(month=ms[-1]), year=place, range=dict(view="range", span="12"))
             heading = year
         else:
             month = args.get("month") or a.months[-1]
@@ -286,7 +309,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             i = a.months.index(month)
             prev = dict(month=a.months[i - 1]) if i > 0 else None
             nxt = dict(month=a.months[i + 1]) if i + 1 < len(a.months) else None
-            switch = dict(month=place, year=dict(view="year", year=year))
+            switch = dict(month=place, year=dict(view="year", year=year), range=dict(view="range", span="12"))
             heading = month_name(month)
         fl = [a.flows[m] for m in ms]
         n = len(ms)
@@ -309,6 +332,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                           label=f"{c}: {charts.money(v)}"))
             if view == "month":
                 row["typical"] = a.typical(c, month)[0]
+                ly = f"{int(month[:4]) - 1}{month[4:]}"  # the same month last year
+                row["last_year"] = a.flows[ly].by_category.get(c, 0) if ly in a.flows else None
             else:
                 row.update(per_month=v // n, months=sum(1 for f in fl if f.by_category.get(c)))
             cats.append(row)
@@ -316,19 +341,45 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                          share=round(v * 100 / tot["income"], 1) if tot["income"] > 0 else 0,
                          meter=charts.meter(max(v, 0), max(tot["income"], 1), css="s-in", label=f"{c}: {charts.money(v)}"))
                     for c, v in income.most_common() if v]
-        # The chart: a year's months, or the 12 months up to the chosen one (highlighted).
+        # The chart: a year's months, the 12 months up to the chosen one (highlighted), or a range grouped by month,
+        # quarter or year (by month up to 24 months, else by year, unless you choose).
         if view == "year":
             shown, hl = ms, None
-        else:
+        elif view == "month":
             shown = a.months[max(0, i - 11):i + 1]
             hl = len(shown) - 1
-        labels = [month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown]
-        chart = charts.bars(labels, [("Money in", "s-in", [a.flows[m].income for m in shown]),
-                                     ("Spending", "s-out", [a.flows[m].spending for m in shown]),
-                                     ("Into savings", "s-save", [a.flows[m].to_savings for m in shown])],
-                            line=("Saved", "s-net", [a.flows[m].net for m in shown]),
-                            marks={k for k, m in enumerate(shown) if a.flows[m].partial}, highlight=hl,
-                            title=f"Money in, spending and saved by month{', ' + year if view == 'year' else ''}")
+        else:
+            shown, hl = ms, None
+        grain = "month"
+        if view == "range":
+            grain = args.get("by") if args.get("by") in ("month", "quarter", "year") else ("month" if n <= 24 else "year")
+        periods = group_months(shown, grain)
+        def agg(months, attr):
+            return sum(getattr(a.flows[m], attr) for m in months)
+        labels = [p["label"] + (" (log)" if all(a.flows[m].provisional for m in p["months"]) else "") for p in periods]
+        rolling = None
+        if grain == "month":  # average monthly spending over the 12 months up to each one, once there are 12
+            idx = {m: k for k, m in enumerate(a.months)}
+            rolling = [sum(a.flows[x].spending for x in a.months[idx[m] - 11:idx[m] + 1]) // 12 if idx[m] >= 11 else None
+                       for m in shown]
+            if not any(v is not None for v in rolling) or view != "range":
+                rolling = None
+        chart = charts.bars(labels, [("Money in", "s-in", [agg(p["months"], "income") for p in periods]),
+                                     ("Spending", "s-out", [agg(p["months"], "spending") for p in periods]),
+                                     ("Into savings", "s-save", [agg(p["months"], "to_savings") for p in periods])],
+                            line=("Saved", "s-net", [agg(p["months"], "net") for p in periods]),
+                            lines=[("Spending, 12-month average", "s-avg", rolling)] if rolling else None,
+                            marks={k for k, p in enumerate(periods) if any(a.flows[m].partial for m in p["months"])},
+                            highlight=hl,
+                            title=f"Money in, spending and saved by {grain}{', ' + year if view == 'year' else ''}")
+        period_rows = [dict(p, income=agg(p["months"], "income"), spending=agg(p["months"], "spending"),
+                            net=agg(p["months"], "net"), to_savings=agg(p["months"], "to_savings"),
+                            provisional=any(a.flows[m].provisional for m in p["months"]),
+                            partial=any(a.flows[m].partial for m in p["months"]))
+                       for p in periods]
+        compare_months = ([m for m in a.months if m[:4] == str(int(year) - 1)] + ms) if view == "year" else ms
+        by_year = (year_compare(a, compare_months, same_accounts=args.get("same") == "1")
+                   if view == "year" or (view == "range" and n > 12) else None)
         # Buckets: each category's bucket (by normalized label), its color, and the spending split between them.
         from ..categories import label_key
 
@@ -347,7 +398,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                            bucket_bar=charts.stack([(x["total"], f"bk-{x['bucket']['color']}" if x["bucket"] else "bk-none",
                                                      f"{x['bucket']['name'] if x['bucket'] else 'No bucket'}: {charts.money(x['total'])}")
                                                     for x in bucket_split], label="Spending by bucket"))
-        ctx = dict(empty=False, a=a, view=view, year=year, years=years, month=month, ms=ms, n=n, tot=tot, place=place,
+        ctx = dict(empty=False, a=a, view=view, span=span, grain=grain, period_rows=period_rows, by_year=by_year,
+                   rolling=bool(rolling), same=args.get("same") == "1", year=year, years=years, month=month, ms=ms, n=n, tot=tot, place=place,
                    prev=prev, nxt=nxt, switch=switch, heading=heading, cats=cats, money_in=money_in, chart=chart,
                    shown=shown, saved_rate=round(tot["net"] * 100 / tot["income"], 1) if tot["income"] > 0 else None,
                    provisional=[month_name(m) for m in ms if a.flows[m].provisional],
@@ -575,8 +627,12 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         a = analysis()
         if not a.months:
             return render_template("trends.html", empty=True)
-        shown = a.months[-6:]
+        window = request.args.get("window", "6")
+        if window not in ("6", "12", "24", "all"):
+            abort(404, "Unknown window.")
+        shown = a.months if window == "all" else a.months[-int(window):]
         current = shown[-1]
+        ly = f"{int(current[:4]) - 1}{current[4:]}"  # the same month last year
         rows = []
         for cat in a.categories:
             vals = [a.flows[m].by_category.get(cat, 0) for m in shown]
@@ -591,7 +647,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 status = "no-history"
             rows.append(dict(name=cat, vals=vals, this=this, typical=typical, n=n, change=change, status=status,
                              year=current[:4], slug=category_slug(cat),
-                             spark=charts.spark(vals, css="s-out" if (change and change > 20) or status == "new" else "s-accent",
+                             last_year=a.flows[ly].by_category.get(cat, 0) if ly in a.flows else None,
+                             spark=charts.spark(vals, width=120 if len(shown) <= 12 else 220, css="s-out" if (change and change > 20) or status == "new" else "s-accent",
                                                 label=f"{cat}: " + ", ".join(f"{month_label(m, shown)} {charts.money(v)}" for m, v in zip(shown, vals)))))
         rows.sort(key=lambda r: -max(r["this"], r["typical"] or 0))
         last3 = set(a.months[-3:])
@@ -601,10 +658,17 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 merch[t.merchant] -= t.amount_cents
         top_merchants = []
         for m, total in merch.most_common(12):
-            vals = [-sum(t.amount_cents for t in a.txns if t.merchant == m and t.flow == "spending" and t.month == mm) for mm in shown]
-            top_merchants.append(dict(name=analytics.title(m), total=total, spark=charts.spark(vals, label=analytics.title(m))))
-        coverage = [(month_label(m, shown), round(a.flows[m].coverage * 100), a.flows[m].provisional) for m in shown]
-        return render_template("trends.html", empty=False, a=a, rows=rows, shown=shown, current=current,
+            by_month = Counter()
+            for t in a.txns:
+                if t.merchant == m and t.flow == "spending":
+                    by_month[t.month] -= t.amount_cents
+            vals = [by_month.get(mm, 0) for mm in shown]
+            top_merchants.append(dict(name=analytics.title(m), total=total,
+                                      spark=charts.spark(vals, width=120 if len(shown) <= 12 else 220, label=analytics.title(m))))
+        recent = shown[-12:]  # the coverage pills: the last 12 months at most
+        coverage = [(month_label(m, recent), round(a.flows[m].coverage * 100), a.flows[m].provisional) for m in recent]
+        return render_template("trends.html", empty=False, a=a, rows=rows, shown=shown, current=current, window=window,
+                               has_last_year=ly in a.flows,
                                labels=[month_label(m, shown) + (" (log)" if a.flows[m].provisional else "") for m in shown],
                                top_merchants=top_merchants, provisional=a.flows[current].provisional,
                                coverage=coverage, recurring=a.recurring, title=analytics.title, as_of=a.as_of,
@@ -1059,6 +1123,95 @@ def merchant_counts(a) -> dict[str, Counter]:
     for t in a.txns:  # all of them, set-aside ones too: a merchant's category applies to every one
         merchants.setdefault(t.merchant, Counter())[t.category] += 1
     return merchants
+
+
+def group_months(months: list[str], grain: str) -> list[dict]:
+    """Consecutive months grouped by month, quarter or year: [{label, months, key}] (key: what to link to)."""
+    out: list[dict] = []
+    for m in months:
+        y, mo = int(m[:4]), int(m[5:])
+        if grain == "year":
+            key, label = str(y), str(y)
+        elif grain == "quarter":
+            q = (mo - 1) // 3 + 1
+            key, label = f"{y}-Q{q}", f"Q{q} '{str(y)[2:]}"
+        else:
+            key, label = m, calendar.month_abbr[mo] + (f" '{str(y)[2:]}" if len({x[:4] for x in months}) > 1 else "")
+        if out and out[-1]["key"] == key:
+            out[-1]["months"].append(m)
+        else:
+            out.append(dict(key=key, label=label, months=[m]))
+    for p in out:  # say when a year or quarter is only partly covered
+        full = 12 if grain == "year" else 3 if grain == "quarter" else 1
+        if len(p["months"]) < full:
+            first, last = (calendar.month_abbr[int(p["months"][k][5:])] for k in (0, -1))
+            p["covers"] = first if first == last else f"{first}-{last}"
+    return out
+
+
+def year_compare(a, months: list[str], *, same_accounts: bool = False) -> dict | None:
+    """Spending by category for each calendar year in `months`, and the latest year against the same months of the
+    year before (like for like). same_accounts: only accounts with statements in every one of those years (the
+    spending log, which has no accounts, is then left out). None with fewer than two years."""
+    yrs = sorted({m[:4] for m in months})
+    if len(yrs) < 2:
+        return None
+    sel = set(months)
+    by_acct_year: dict[str, set] = {}
+    for t in a.txns:
+        by_acct_year.setdefault(t.account, set()).add(t.month[:4])
+    keep = {acc for acc, ys in by_acct_year.items() if set(yrs) <= ys} if same_accounts else None
+    left_out = sorted(set(by_acct_year) - keep) if keep is not None else []
+    totals: dict[str, Counter] = {y: Counter() for y in yrs}
+    month_nums: dict[str, set] = {y: set() for y in yrs}
+    def add_month(m, into):
+        f = a.flows[m]
+        if f.provisional:
+            if keep is not None:
+                return False
+            for s in a.provisional_rows.get(m, []):
+                cat = a.categorizer.canonical(s.category)
+                if not analytics.not_spending(cat) and (s.amount_cents < 0 or "refund" in cat.lower()):
+                    into[cat] -= s.amount_cents
+            return True
+        if keep is None:
+            for c, v in f.by_category.items():
+                into[c] += v
+        else:
+            for t in a.txns:
+                if t.month == m and t.account in keep and t.flow in ("spending", "refund"):
+                    into[t.category] -= t.amount_cents
+        return True
+    for m in months:
+        if add_month(m, totals[m[:4]]):
+            month_nums[m[:4]].add(m[5:])
+    latest, before = yrs[-1], yrs[-2]
+    like = Counter()  # the year before, over the latest year's months only
+    for mo in sorted(month_nums[latest]):
+        m = f"{before}-{mo}"
+        if m in a.flows:
+            add_month(m, like)
+    cats = sorted({c for y in yrs for c, v in totals[y].items() if v}, key=lambda c: -totals[latest].get(c, 0))
+    rows = []
+    for c in cats:
+        now, then = totals[latest].get(c, 0), like.get(c, 0)
+        rows.append(dict(name=c, by_year=[totals[y].get(c, 0) for y in yrs], now=now, then=then, change=now - then,
+                         pct=round((now - then) * 100 / then) if then > 0 else None))
+    def covers(y):
+        ns = sorted(month_nums[y])
+        if len(ns) == 12 or not ns:
+            return None
+        first, last = calendar.month_abbr[int(ns[0])], calendar.month_abbr[int(ns[-1])]
+        return first if first == last else f"{first}-{last}"
+    first_seen = {}
+    for t in a.txns:
+        if t.account not in first_seen or t.month < first_seen[t.account]:
+            first_seen[t.account] = t.month
+    joined = sorted((acc, m) for acc, m in first_seen.items() if m > months[0] and acc in (keep or first_seen))
+    return dict(years=yrs, covers={y: covers(y) for y in yrs}, rows=rows, latest=latest, before=before,
+                like_months=covers(latest) or "Jan-Dec", total_now=sum(r["now"] for r in rows),
+                total_then=sum(r["then"] for r in rows), left_out=left_out, joined=joined,
+                totals=[sum(totals[y].values()) for y in yrs])
 
 
 def category_slug(name: str) -> str:

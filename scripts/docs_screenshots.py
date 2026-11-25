@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Take the documentation screenshots from a DEMO data folder (see seed_demo.py).
 
-    python scripts/seed_demo.py --home /tmp/checksum-demo
+    python scripts/seed_demo.py --home /tmp/checksum-demo --years 5
     python scripts/docs_screenshots.py --home /tmp/checksum-demo --out docs/assets/screenshots
 
 Serves the demo data on a temporary 127.0.0.1 port (no access token: it's fictional data and the server only lives
@@ -42,7 +42,8 @@ def find_chrome() -> str:
 PAGES = [
     ("overview", "/", 1500),
     ("cashflow", "/cashflow?month=2026-10&open=Groceries", 4100),
-    ("cashflow-year", "/cashflow?view=year&open=Car", 4270),
+    ("cashflow-year", "/cashflow?view=year&open=Car", 6170),
+    ("cashflow-range", "/cashflow?view=range&span=60", 4520),
     ("trends", "/trends", 3600),
     ("insights", "/insights", 2100),
     ("categories", "/categories", 2300),

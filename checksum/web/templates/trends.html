@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Trends &middot; Checksum{% endblock %}
 {% block main %}
-<div class="page-head"><div><p class="eyebrow">How spending is changing</p><h1>Trends</h1></div></div>
+<div class="page-head"><div><p class="eyebrow">How spending is changing</p><h1>Trends</h1></div>
+{% if not empty %}<nav class="seg presets" aria-label="Window">{% for k, lab in (("6", "6 months"), ("12", "12 months"), ("24", "24 months"), ("all", "All")) %}
+  <a href="{{ url_for('trends', window=k) }}"{% if window == k %} aria-current="page"{% endif %}>{{ lab }}</a>{% endfor %}</nav>{% endif %}</div>
 {% if empty %}
 <p class="muted">Nothing to show yet. <a href="{{ url_for('import_folder_page') }}">Import statements</a> first.</p>
 {% else %}
@@ -17,11 +19,12 @@
    <a href="{{ url_for('cashflow') }}">Cash flow</a> page to bring older months in.</p>
 
 <table class="trend">
-  <thead><tr><th>Category</th><th>{{ labels[0] }} &rarr; {{ labels[-1] }}</th><th class="num">{{ labels[-1] }}</th><th class="num">Typical</th><th class="num">Change</th></tr></thead>
+  <thead><tr><th>Category</th><th>{{ labels[0] }} &rarr; {{ labels[-1] }}</th><th class="num">{{ labels[-1] }}</th><th class="num">Typical</th>{% if has_last_year %}<th class="num" title="The same month last year">A year ago</th>{% endif %}<th class="num">Change</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr{% if r.status == "new" %} class="flag"{% endif %}><td><a href="{{ url_for('cashflow', month=current, open=r.name) }}#cat-{{ r.slug }}" title="See the charges">{{ r.name }}</a></td><td>{{ r.spark }}</td><td class="num">{{ r.this | money }}</td>
         <td class="num muted">{% if r.typical is not none %}{{ r.typical | money }}{% if r.n < 3 %} <span title="based on {{ r.n }} month(s)">&dagger;</span>{% endif %}{% else %}&mdash;{% endif %}</td>
+        {% if has_last_year %}<td class="num muted">{{ r.last_year | money if r.last_year else "–" }}</td>{% endif %}
         <td class="num">{% if r.status == "new" %}<span class="chip warn" title="Nothing in this category in a typical month: new or one-off spending">Unusual</span>{% elif r.status == "new-small" %}<span class="chip" title="Nothing in this category in a typical month">New</span>{% elif r.status == "no-history" %}<span class="chip" title="Not enough well-categorized earlier months to compare with">No history</span>{% elif r.change is none %}<span class="muted">&mdash;</span>{% elif r.change > 20 %}<span class="chip up">+{{ r.change }}%</span>{% elif r.change < -20 %}<span class="chip down">{{ r.change }}%</span>{% else %}<span class="chip">{{ "%+d" | format(r.change) }}%</span>{% endif %}</td></tr>
   {% endfor %}
   </tbody>

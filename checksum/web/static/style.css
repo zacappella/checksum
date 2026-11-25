@@ -338,7 +338,16 @@ details.ycat[open] { padding-bottom: 0; }
 .ycat[open] > summary .name::before { transform: rotate(90deg); }
 .ycat > summary:hover { background: var(--surface-2); border-radius: var(--radius-sm); }
 .ycat .share { display: flex; align-items: center; gap: .5rem; }
-.cf-head, .cf-cat > summary { grid-template-columns: minmax(9rem, 1.3fr) minmax(8rem, 1.6fr) 8rem 8rem; }
+.cf-head, .cf-cat > summary { grid-template-columns: minmax(9rem, 1.3fr) minmax(8rem, 1.6fr) 7.5rem 7rem 7rem; }
+/* multi-year */
+.s-avg { fill: var(--warn); stroke: var(--warn); } .chart .line.s-avg { stroke-dasharray: 6 4; } .key.s-avg { background: var(--warn); }
+.seg.presets a, .seg.small a { padding: .3rem .75rem; font-size: .88rem; }
+.period > .pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 0; }
+.period > .pick select { width: auto; max-width: 12rem; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; }
+.chart-head h2 { margin: 0; }
+.table-scroll { overflow-x: auto; }
+table.yoy th, table.yoy td { white-space: nowrap; }
 .in-head, .in-cat > summary { grid-template-columns: minmax(9rem, 1.4fr) 8.5rem 5.5rem minmax(9rem, 1.9fr); }
 .ycat .share svg { flex: 1; }
 .ytxns { margin: 0 .6rem .8rem; width: calc(100% - 1.2rem); box-shadow: none; }

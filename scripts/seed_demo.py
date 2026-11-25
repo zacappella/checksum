@@ -4,6 +4,8 @@
     python scripts/seed_demo.py --home /tmp/checksum-demo          # then:
     CHECKSUM_HOME=/tmp/checksum-demo python -m checksum serve
 
+    python scripts/seed_demo.py --home /tmp/checksum-5y --years 5   # statement history back to 5 years ago
+
 Everything is made up: the household (Alex & Sam), the institutions (Maple Credit Union, Summit Bank, Orbit
 Financial), merchants and amounts. Statements go through the real import (balances must tie out) and the spending log
 through the real CSV sync, so the demo exercises the same code paths as real data. It refuses to write into your real
@@ -154,6 +156,78 @@ def build() -> Book:
     return b
 
 
+def history(b: Book, years: int) -> list[tuple[int, int]]:
+    """Statement-only months before the spending log starts (May 2026), back `years` years from November 2026, for the
+    multi-year views: raises and inflation, rent then a mortgage (mid-2023), a car loan (2024), seasonal utilities,
+    December gifts and summer trips, a subscription whose price keeps rising, and Sam's card opened in March 2024.
+    Uses its own random generator, so the default demo (no history) is unchanged."""
+    if years <= 0:
+        return []
+    h = random.Random(11)
+    first = (2026 - years, 12)
+    months, (y, m) = [], first
+    while (y, m) < MONTHS[0]:
+        months.append((y, m))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    spend = {"visa": {}, "orbit": {}}
+    for y, m in months:
+        last = calendar.monthrange(y, m)[1]
+        D = lambda day: date(y, m, min(day, last))
+        age = (2026 - y) + (12 - m) / 12  # years before the end of 2026
+        grow = lambda base, rate=0.035: base / (1 + rate) ** age
+        for day in (1, 15):
+            b.add("checking", D(day), cents(grow(3250)), "ACH Deposit ACME ROBOTICS PAYROLL")
+        b.add("checking", D(25), cents(grow(2880, 0.03)), "ACH Deposit NORTHWIND LABS PAYROLL")
+        if (y, m) < (2023, 7):
+            b.add("checking", D(1), -cents(1650 if y < 2023 else 1725), "ACH Withdrawal MAPLEWOOD APTS RENT")
+        else:
+            b.add("checking", D(1), -cents(2150), "ACH Withdrawal HARBOR MORTGAGE CO")
+        if (y, m) >= (2024, 4):
+            b.add("checking", D(5), -cents(412.36), "ACH Withdrawal EVERGREEN AUTO FINANCE")
+        b.add("checking", D(10), -cents(59.99 if y < 2023 else 64.99 if y < 2025 else 69.99), "ACH Withdrawal FIBERNET INTERNET")
+        season = 1 + 0.45 * (m in (1, 2, 7, 8)) + 0.2 * (m in (6, 9, 12))
+        b.add("checking", D(18), -cents(grow(95, 0.04) * season * h.uniform(0.9, 1.1)), "ACH Withdrawal CITY POWER & LIGHT")
+        b.add("checking", D(20), -cents(300 if y < 2024 else 400), "Mobile Banking Transfer to Share 0002")
+        b.add("savings", D(20), cents(300 if y < 2024 else 400), "Mobile Banking Transfer from Share 0001")
+        b.add("savings", D(last), cents(h.uniform(4, 20)), "Dividend Deposit")
+        visa = []
+        for day in (3, 10, 17, 24):
+            visa.append((D(day), -cents(grow(100, 0.045) * h.uniform(0.85, 1.35) * (1.3 if m == 12 else 1)), "FRESHMART #22 RIVERTON"))
+        for day in h.sample(range(2, 28), 2):
+            visa.append((D(day), -cents(h.uniform(28, 62) / (1.04 ** age)), "NOODLE BAR RIVERTON"))
+        coffee = 3.95 if y < 2023 else 4.25 if y < 2024 else 4.50 if y < 2025 else 4.75
+        for day in sorted(h.sample(range(1, 29), h.randint(6, 10))):
+            visa.append((D(day), -cents(coffee), "SQ *CORNER CAFE"))
+        for day in (6, 19):
+            visa.append((D(day), -cents(h.uniform(36, 58) / (1.02 ** age)), "QUICKFUEL 0412"))
+        visa.append((D(12), -cents(11.99 if y < 2023 else 13.49 if y < 2025 else 15.49), "STREAMLY.COM"))
+        visa.append((D(8), -cents(35 if y < 2024 else 39), "GYMPLEX MEMBERSHIP"))
+        if m == 12:
+            visa += [(D(9), -cents(h.uniform(180, 320)), "TOYBARN RIVERTON"), (D(16), -cents(h.uniform(120, 260)), "TOYBARN RIVERTON")]
+        if m == 7:
+            visa += [(D(2), -cents(h.uniform(620, 900)), "SKYWAY AIR"), (D(14), -cents(h.uniform(380, 520)), "HARBOR INN SEASIDE")]
+        for d, a, desc in visa:
+            b.add("visa", d, a, desc)
+        spend["visa"][(y, m)] = -sum(a for _, a, _ in visa)
+        if (y, m) >= (2024, 3):  # Sam's card: opened in March 2024
+            orbit = [(D(16), -cents(h.uniform(18, 35)), "BOOKNOOK")]
+            if m in (3, 6, 9, 12):
+                orbit.append((D(22), -cents(h.uniform(60, 90)), "PET PALACE"))
+            if m == 8:
+                orbit.append((D(1), -cents(95), "ANNUAL MEMBERSHIP FEE"))
+            for d, a, desc in orbit:
+                b.add("orbit", d, a, desc)
+            spend["orbit"][(y, m)] = -sum(a for _, a, _ in orbit)
+    # Card payments: each month pays the previous month's purchases (and May 2026 pays April's).
+    for prev, (y, m) in zip(months, months[1:] + [MONTHS[0]]):
+        for acct, label, day in (("visa", "SUMMIT CARD PAYMENT", 22), ("orbit", "ORBIT EPAY", 24)):
+            amt = spend[acct].get(prev)
+            if amt:
+                b.add("checking", date(y, m, day), -amt, f"ACH Withdrawal {label}")
+                b.add(acct, date(y, m, day), amt, "Payment Thank You")
+    return months
+
+
 ACCOUNTS = {  # key: (name, institution, kind, owner, last4, opening balance)
     "checking": ("Joint checking", "Maple Credit Union", "bank", "joint", "0001", 8000.00),
     "savings": ("Joint savings", "Maple Credit Union", "bank", "joint", "0002", 15000.00),
@@ -162,13 +236,16 @@ ACCOUNTS = {  # key: (name, institution, kind, owner, last4, opening balance)
 }
 
 
-def seed(home: Path) -> None:
+def seed(home: Path, years: int = 0) -> None:
     b = build()
+    past = history(b, years)
     store = Store(home / "checksum.db")
     for key, (name, inst, kind, owner, last4, opening) in ACCOUNTS.items():
         acct = store.create_account(name, inst, kind, owner, last4)
         bal = cents(opening)
-        for y, m in MONTHS:
+        for y, m in past + MONTHS:
+            if key == "orbit" and past and (y, m) < (2024, 3):
+                continue  # not opened yet
             txns = sorted(b.txns.get((key, (y, m)), []))
             flow = sum(a for _, a, _ in txns)
             closing = bal + flow if kind == "bank" else bal - flow
@@ -198,6 +275,10 @@ def seed(home: Path) -> None:
         store.set_category_bucket(cat, non_essential)
     check = store.conn.execute("SELECT id FROM bank_txns WHERE description='CHECK 1042'").fetchone()["id"]
     store.set_txn_category(check, "Home repair")
+    if past:  # merchants that only appear before the spending log started
+        for merchant, cat in (("MAPLEWOOD APTS", "Housing"), ("TOYBARN RIVERTON", "Gifts"), ("SKYWAY AIR", "Travel"),
+                              ("HARBOR INN", "Travel")):
+            store.set_merchant_category(merchant, cat)
     store.close()
 
 
@@ -205,6 +286,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--home", required=True, type=Path, help="a new folder for the demo data")
     ap.add_argument("--force", action="store_true", help="replace the folder if it exists")
+    ap.add_argument("--years", type=int, default=0, help="also add statement history going back this many years")
     a = ap.parse_args()
     home = a.home.expanduser().resolve()
     if home == data_dir().expanduser().resolve() or (home / "checksum.db").exists() and not a.force:
@@ -217,7 +299,7 @@ def main() -> int:
             return 2
         shutil.rmtree(home)
     home.mkdir(parents=True, exist_ok=True)
-    seed(home)
+    seed(home, a.years)
     print(f"Demo data written to {home}\nRun: CHECKSUM_HOME={home} python -m checksum serve")
     return 0
 

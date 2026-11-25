@@ -91,6 +91,12 @@ account and row hash).
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
   accounts that average at least $50 of spending a month.
 - **Coverage**: the share of a month's spending that has a category.
+- **12-month average** (Range view, by month): for each month, total spending over it and the 11 before, divided by
+  12; drawn only from the 12th month of data on.
+- **Year by year**: per calendar year, spending by category (statement months from their flows, months in progress
+  from the spending-log rows). The change compares the latest year with the same month numbers of the year before.
+  *Accounts present in every year*: only accounts with a transaction in each of the years, recomputed from their
+  spending and refunds; spending-log months are then left out.
 - **Typical**: the median of up to 6 earlier months that have some spending, at least 70% coverage, and aren't
   provisional.
 - **Provisional (in-progress) months** (sheet categories normalized like any other): a spending-log month ending after `covered_until`. Its figures come from the
