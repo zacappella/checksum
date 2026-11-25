@@ -2,11 +2,19 @@
 
 ## Requirements
 
-- macOS or Linux with **Python 3.11 or newer**.
+- macOS or Linux (for example Ubuntu) with **Python 3.11 or newer**.
 - Statement PDFs downloaded from your bank's website (text PDFs; scanned images aren't supported).
 - Optionally, a monthly spending spreadsheet (CSV files, or a Google Drive folder).
 
 ## Install
+
+On Ubuntu (and Debian), Python's virtual-environment module and git are separate packages; install them first:
+
+```bash
+sudo apt install python3-venv git
+```
+
+Then, on any system:
 
 ```bash
 git clone <your copy of the repository> checksum

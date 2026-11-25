@@ -14,7 +14,8 @@ Checksum handles bank data, so it's built to keep it on your computer and to mak
 
 The data folder is created with permissions `0700` and its files `0600`. Uploaded PDFs are written to a private
 temporary folder only while analyzed, then deleted; statement PDFs are never copied into the database. Turn on full-disk
-encryption (FileVault on macOS): the database holds transactions in plain text.
+encryption (FileVault on macOS; on Ubuntu and most Linux systems, the disk-encryption option offered when installing):
+the database holds transactions in plain text.
 
 ## Network
 

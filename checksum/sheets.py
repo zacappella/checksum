@@ -63,12 +63,17 @@ class CsvFolderSource(SheetSource):
     def list_tabs(self) -> list[str]:
         if not self.folder.is_dir():
             raise SourceError(f"CSV folder {self.folder} does not exist.")
-        return sorted(p.stem for p in self.folder.glob("*.csv") if p.is_file())
+        return sorted(self._files())
+
+    def _files(self) -> dict[str, Path]:
+        """Tab name -> file. Any case of ".csv": Linux file names are case-sensitive, so "July.CSV" must count too."""
+        return {p.stem: p for p in self.folder.iterdir() if p.suffix.lower() == ".csv" and p.is_file()}
 
     def read_tabs(self, tabs: list[str]) -> dict[str, list[list[str]]]:
         out = {}
+        files = self._files()
         for t in tabs:
-            p = self.folder / f"{t}.csv"
+            p = files.get(t) or self.folder / f"{t}.csv"
             if p.stat().st_size > MAX_CSV_BYTES:
                 raise SourceError(f"{p.name} is larger than {MAX_CSV_BYTES // 1024 // 1024} MB; is it really a spending log?")
             with open(p, newline="", encoding="utf-8-sig", errors="replace") as f:

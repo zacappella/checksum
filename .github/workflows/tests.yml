@@ -1,0 +1,38 @@
+# Runs the test suite on Linux for every push and pull request, so nothing quietly comes to depend on macOS (where it's
+# developed and tested locally). Tests use synthetic data only; no secrets are needed. macOS runners are left out on
+# purpose: they cost 10x the free Actions minutes of a private repository.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }  # the oldest supported Python
+          - { os: ubuntu-latest, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e ".[dev,sheets]"
+      - run: python -m unittest discover -s tests -t .
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -e ".[docs]"
+      - run: python scripts/docs_check.py

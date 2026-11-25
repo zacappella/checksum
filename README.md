@@ -56,9 +56,10 @@ Balances can prove the amounts add up, not the direction of money flow, so spot-
 `CONFIG` is auto-registered). The draft contains labels and patterns, not transactions.
 
 ## Where data lives
-`~/Library/Application Support/Checksum/` on macOS (override with the `CHECKSUM_HOME` environment variable), created
-with 0700 permissions and outside the repo: `checksum.db` (SQLite, 0600) and `config.toml` (0600). The database holds
-transactions and sheet rows in plain text: turn on FileVault (macOS full-disk encryption). Account numbers are never
+`~/Library/Application Support/Checksum/` on macOS, `~/.local/share/checksum/` on Linux (`$XDG_DATA_HOME/checksum`;
+override either with the `CHECKSUM_HOME` environment variable), created with 0700 permissions and outside the repo:
+`checksum.db` (SQLite, 0600) and `config.toml` (0600). The database holds transactions and sheet rows in plain text:
+turn on full-disk encryption (FileVault on macOS; on Ubuntu, the encryption option at install time). Account numbers are never
 stored, only an optional last four digits. Back the folder up like any financial record.
 Statements enter the database only after their balances tie out (enforced in the storage layer, not just the UI);
 overlapping statements never duplicate transactions; each import checks the neighbouring statements for gaps and for

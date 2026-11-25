@@ -202,6 +202,14 @@ class TestCsvSource(SyncBase):
         (self.dir / "Jan 2026.csv").write_bytes(b"\xef\xbb\xbfDay,Amount,Vendor\n5,1.00\n")
         self.assertEqual(sh.CsvFolderSource(self.dir).read_tabs(["Jan 2026"]), {"Jan 2026": [["Day", "Amount", "Vendor"], ["5", "1.00"]]})
 
+    def test_any_case_of_csv(self):
+        """Linux file names are case-sensitive: "Feb 2026.CSV" is a tab too (other files aren't)."""
+        (self.dir / "Feb 2026.CSV").write_text("Day,Amount,Vendor\n3,2.00,Cafe\n")
+        (self.dir / "notes.txt").write_text("x")
+        src = sh.CsvFolderSource(self.dir)
+        self.assertEqual(src.list_tabs(), ["Feb 2026"])
+        self.assertEqual(src.read_tabs(["Feb 2026"])["Feb 2026"][1], ["3", "2.00", "Cafe"])
+
     def test_missing_folder_and_oversized_file(self):
         with self.assertRaises(sh.SourceError):
             sh.CsvFolderSource(self.dir / "nope").list_tabs()

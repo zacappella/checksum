@@ -24,6 +24,10 @@ Run the app with automatic reloads while you edit code, templates or styles:
 - Web tests use Flask's test client with a temporary database; Google access is tested against fake sessions, never the
   network.
 - Never commit real statements, exports, databases, keys or `local_*` configs. `.gitignore` excludes the common ones.
+- GitHub Actions (`.github/workflows/tests.yml`) runs the tests on Ubuntu (the oldest supported Python and the newest)
+  for every push, and checks that the docs build; macOS is covered by running the tests locally. Keep the code free of OS-specific assumptions: use
+  `pathlib`, compare file extensions case-insensitively (Linux file names are case-sensitive), and put per-OS
+  locations in `checksum/paths.py`.
 
 ## Demo data { #demo-data }
 
@@ -48,8 +52,9 @@ refuses to write into your real data folder.
 .venv/bin/python scripts/docs_screenshots.py --home /tmp/checksum-demo --out docs/assets/screenshots
 ```
 
-The script serves the demo folder on a temporary local port and photographs each page with headless Chrome using a
-throwaway profile, **in both themes**: `<name>.png` (light) and `<name>-dark.png` (dark). `--only overview cashflow`
+The script serves the demo folder on a temporary local port and photographs each page with headless Chrome or Chromium
+(found in the usual place on macOS, or on the `PATH` on Linux as `google-chrome` or `chromium`; set `CHECKSUM_CHROME`
+to use another) using a throwaway profile, **in both themes**: `<name>.png` (light) and `<name>-dark.png` (dark). `--only overview cashflow`
 retakes just those. The list of pages and their heights is at the top of the script. **Only ever take screenshots from
 demo data.**
 

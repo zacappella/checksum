@@ -5,8 +5,8 @@
     python scripts/docs_screenshots.py --home /tmp/checksum-demo --out docs/assets/screenshots
 
 Serves the demo data on a temporary 127.0.0.1 port (no access token: it's fictional data and the server only lives
-for the duration of the script) and photographs each page with headless Chrome using a throwaway profile, so your
-own Chrome profile is never touched.
+for the duration of the script) and photographs each page with headless Chrome or Chromium (found on macOS or Linux; set CHECKSUM_CHROME to use another)
+using a throwaway profile, so your own browser profile is never touched.
 """
 from __future__ import annotations
 
@@ -19,7 +19,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+import os
+import shutil
+
+CHROME_CANDIDATES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",  # macOS
+                     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                     "google-chrome", "google-chrome-stable", "chromium", "chromium-browser")  # Linux (PATH)
+
+
+def find_chrome() -> str:
+    """CHECKSUM_CHROME if set, else Google Chrome or Chromium wherever this OS puts it."""
+    if os.environ.get("CHECKSUM_CHROME"):
+        return os.environ["CHECKSUM_CHROME"]
+    for c in CHROME_CANDIDATES:
+        path = c if os.path.isabs(c) else shutil.which(c)
+        if path and os.path.exists(path):
+            return path
+    raise SystemExit("Chrome or Chromium not found: install one, or set CHECKSUM_CHROME to its path.")
 
 # (file name, path, window height). Each page is taken twice: <name>.png (light) and <name>-dark.png (dark); the docs
 # show the one matching the reader's theme (Zensical's #only-light / #only-dark image suffixes).
@@ -57,11 +73,14 @@ def serve(home: Path):
     return server
 
 
+CHROME_PATH = ""
+
+
 def shoot(url: str, out: Path, height: int, scheme: str, profile: str) -> None:
-    args = [CHROME, "--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+    args = [CHROME_PATH, "--headless=new", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
             "--disable-extensions", f"--user-data-dir={profile}", f"--window-size=1280,{height}",
             "--virtual-time-budget=3000", f"--blink-settings=preferredColorScheme={0 if scheme == 'dark' else 1}",
-            f"--screenshot={out}", url]
+            f"--screenshot={Path(out).resolve()}", url]
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
 
 
@@ -107,7 +126,13 @@ def main() -> int:
     server = serve(home)
     base = f"http://127.0.0.1:{server.server_port}"
     try:
-        with tempfile.TemporaryDirectory(prefix="checksum-shots-") as profile:
+        global CHROME_PATH
+        CHROME_PATH = find_chrome()
+        # Ubuntu's Chromium is a snap, which can't see /tmp: keep its throwaway profile under the home folder there.
+        tmp_root = Path.home() / ".cache" if "/snap/" in os.path.realpath(CHROME_PATH) else None
+        if tmp_root:
+            tmp_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="checksum-shots-", dir=tmp_root) as profile:
             for name, path, height in PAGES:
                 if a.only and name not in a.only:
                     continue
