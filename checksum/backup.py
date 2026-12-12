@@ -11,7 +11,7 @@ review decisions, and spending-log entries) exists nowhere else.
   refused rather than restored. Each one is decrypted again right after writing, to prove it restores.
 - The passphrase lives in the OS keychain (macOS Keychain; the Secret Service keyring on Linux), so automatic backups
   don't need you. Lose it and the off-laptop copies can't be opened: keep it in your password manager too.
-- Kept: the newest copy, plus one per day for 7 days, one per week for 4 weeks and one per month for 12 months.
+- Kept: the 5 newest copies, plus one per day for 7 days, one per week for 4 weeks and one per month for 12 months.
 """
 from __future__ import annotations
 
@@ -190,9 +190,12 @@ def backups_in(folder: Path) -> list[tuple[datetime, Path]]:
     return sorted(out)
 
 
+KEEP_NEWEST = 5  # however close together (several backups in one day all stay until they're older than these)
+
+
 def to_keep(stamps: list[datetime], now: datetime) -> set[datetime]:
-    """The newest, then the newest of each of the last 7 days, 4 weeks and 12 months."""
-    keep = set(stamps[-1:])
+    """The 5 newest, then the newest of each of the last 7 days, 4 weeks and 12 months."""
+    keep = set(stamps[-KEEP_NEWEST:])
     for period, n, key in ((timedelta(days=1), 7, lambda t: t.date()),
                            (timedelta(weeks=1), 4, lambda t: t.isocalendar()[:2]),
                            (timedelta(days=31), 12, lambda t: (t.year, t.month))):

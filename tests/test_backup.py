@@ -63,8 +63,8 @@ class TestCopies(Temp):
         now = datetime(2026, 11, 28, 12, tzinfo=timezone.utc)
         stamps = sorted(now - timedelta(hours=6 * i) for i in range(4 * 400))  # four a day for 400 days
         keep = bk.to_keep(stamps, now)
-        self.assertIn(stamps[-1], keep)
-        self.assertLessEqual(len(keep), 1 + 7 + 4 + 12)
+        self.assertTrue(set(stamps[-5:]) <= keep)  # the 5 newest, though four of them are from today
+        self.assertLessEqual(len(keep), 5 + 7 + 4 + 12)
         self.assertTrue(any(now - t > timedelta(days=300) for t in keep))  # monthly copies reach back a year
         self.assertFalse(any(now - t > timedelta(days=12 * 31) for t in keep))
 

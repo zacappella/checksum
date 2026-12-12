@@ -14,7 +14,7 @@ a day has passed starts it):
 - if you set one up, an **encrypted copy off this computer** (below).
 
 Each copy is made with SQLite's own backup feature (a plain file copy of a database in use can catch it half-written)
-and checked before it counts. Kept: the newest, one a day for a week, one a week for a month and one a month for a
+and checked before it counts. Kept: the 5 newest (however close together), one a day for a week, one a week for a month and one a month for a
 year; older ones are deleted.
 
 The [Overview](overview.md) has a **Backups** section with when each copy was last made, and *Needs attention* warns
