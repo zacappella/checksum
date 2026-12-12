@@ -275,6 +275,13 @@ def seed(home: Path, years: int = 0) -> None:
         store.set_category_bucket(cat, non_essential)
     check = store.conn.execute("SELECT id FROM bank_txns WHERE description='CHECK 1042'").fetchone()["id"]
     store.set_txn_category(check, "Home repair")
+    # Logging moved into Checksum on November 18: a few entries there (cash, a dinner, a coffee that's also in the
+    # spreadsheet), and the spreadsheet's later rows waiting in the inbox.
+    for d, cents_, vendor, cat, note in ((date(2026, 11, 20), -2250, "Farmers Market", "Groceries", "cash"),
+                                         (date(2026, 11, 21), -475, "Corner Cafe", "Coffee", None),
+                                         (date(2026, 11, 23), -4120, "Noodle Bar", "Dining", "with Sam's parents")):
+        store.add_log_entry(d, cents_, vendor, cat, note)
+    store.set_setting("log_started", "2026-11-18")
     if past:  # merchants that only appear before the spending log started
         for merchant, cat in (("MAPLEWOOD APTS", "Housing"), ("TOYBARN RIVERTON", "Gifts"), ("SKYWAY AIR", "Travel"),
                               ("HARBOR INN", "Travel")):

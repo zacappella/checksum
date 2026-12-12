@@ -62,10 +62,13 @@ Set `CHECKSUM_HOME` to use a different folder, for example to try the demo data.
    **Preview**, then **Import**. Accounts are created for you (choose the owner), or matched to accounts you created.
    File names don't matter: the bank and account are recognized from the PDF's contents.
    [More](guide/importing.md)
-2. **Set up the spending log** (optional). Run `.venv/bin/python -m checksum sheet init` to create a commented
-   `config.toml`, then point it at a CSV folder or a Google Drive folder. Without one, everything except Reconcile still
-   works. [More](guide/spending-log.md)
-3. **Sync it** from the **Spending log** page (a Google source also syncs on its own when you open the Overview).
+2. **Log your spending** (optional): add entries on the **Spending log** page, and/or keep a spreadsheet. For a
+   spreadsheet, run `.venv/bin/python -m checksum sheet init` to create a commented `config.toml`, point it at a CSV
+   folder or a Google Drive folder, and sync it from *Spending log* → *Google Sheets* (a Google source also syncs on its
+   own when you open the Overview). Without any log, everything except Reconcile still works.
+   [More](guide/spending-log.md)
+3. **Set up backups off this computer** ([Backups and recovery](guide/backups.md)): what you type into Checksum exists
+   only in its database.
 4. **Work through the Overview.** Its *Needs attention* list links to everything waiting on you: reconciliation
    differences, spreadsheet rows to review, missing statements and ideas for spending less.
 

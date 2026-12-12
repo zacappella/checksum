@@ -250,7 +250,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             current = {f.fingerprint for f in r.findings}
             fixed = [d for d in decisions.values() if d["month"] == month and d["decision"] == "confirmed"
                      and d["fingerprint"] not in current]
-        return render_template("reconcile.html", months=months, month=month, r=r, status=status, counts=counts,
+        return render_template("reconcile.html", vendor_of=lambda d: analytics.title(analytics.merchant_key(d)), months=months, month=month, r=r, status=status, counts=counts,
                                covered_until=store().statements_cover_until(), no_log=no_log, untracked=untracked,
                                shown=shown, fixed=fixed, rules_error=rules_error)
 
@@ -1070,6 +1070,315 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             config_error, source_kind, source_where = str(e), None, None
         return dict(tabs=st.sheet_tabs(), last=st.last_sync(), counts=st.issue_counts(), no_log=no_log,
                     config_error=config_error, source_kind=source_kind, source_where=source_where, **extra)
+
+    # ---- the spending log kept in Checksum ----
+
+    def parse_amount(text: str) -> int | None:
+        """'12.34', '$1,234.56' -> cents (positive), or None."""
+        t = re.sub(r"[$,\s]", "", text or "")
+        if not re.fullmatch(r"\d+(\.\d{1,2})?", t):
+            return None
+        whole, _, frac = t.partition(".")
+        return int(whole) * 100 + int((frac + "00")[:2])
+
+    def known_categories(a, exclude: Counter | None = None) -> list[str]:
+        """Every category in use (spending and money in), plus Not spending. exclude: label uses not to count (the
+        spreadsheet rows being brought in), so a typo there doesn't make itself a category."""
+        from ..categories import label_key
+
+        if exclude:
+            uses = Counter()
+            for label, n in a.categorizer.labels.items():
+                uses[label_key(label)] += n
+            names = {a.categorizer.canonical(lbl) for lbl in a.categorizer.labels
+                     if uses[label_key(lbl)] - exclude.get(label_key(lbl), 0) > 0}
+            names |= {t.category for t in a.txns if t.category_source in ("txn", "yours", "rule")}
+        else:
+            names = set(a.categorizer.categories()) | set(a.categories)
+            for t in a.txns:
+                if t.flow == "income":
+                    names.add(t.category)
+        names.discard(analytics.UNCATEGORIZED)
+        return sorted(names, key=str.lower) + ["Not spending"]
+
+    def guess_category(a, vendor: str) -> tuple[str | None, str]:
+        """A category for a vendor, and where it came from: your log, your merchant category, what its statement
+        charges are, or a description rule."""
+        from ..categories import label_key
+
+        key = analytics.merchant_key(vendor)
+        st = store()
+        seen = Counter()
+        for r in st.conn.execute("SELECT vendor, category FROM log_entries WHERE category IS NOT NULL "
+                                 "UNION ALL SELECT vendor, category FROM sheet_entries WHERE category IS NOT NULL"):
+            if analytics.merchant_key(r["vendor"]) == key or label_key(r["vendor"]) == label_key(vendor):
+                seen[a.categorizer.canonical(r["category"])] += 1
+        if seen:
+            return seen.most_common(1)[0][0], "what you logged for it before"
+        mine = st.merchant_categories().get(key)
+        if mine:
+            return a.categorizer.canonical(mine), "the category you set for this merchant"
+        charges = Counter(t.category for t in a.txns if t.merchant == key and t.category != analytics.UNCATEGORIZED)
+        if charges:
+            return charges.most_common(1)[0][0], "what its statement charges are"
+        ruled = a.categorizer.from_rules(vendor)
+        return (ruled, "a description rule") if ruled else (None, "")
+
+    def check_category(a, label: str, exclude: Counter | None = None) -> tuple[str, bool, list[str]]:
+        """(the category to store, whether it's new, close existing ones). Spelling variants of an existing category
+        aren't new: they're stored as that category."""
+        import difflib
+
+        from ..categories import label_key
+
+        existing = known_categories(a, exclude)
+        by_key = {label_key(c): c for c in existing}
+        canonical = a.categorizer.canonical(label)
+        if label_key(canonical) in by_key:
+            return by_key[label_key(canonical)], False, []
+        close = difflib.get_close_matches(label.lower(), [c.lower() for c in existing], n=3, cutoff=0.6)
+        lower = {c.lower(): c for c in existing}
+        return label.strip(), True, [lower[c] for c in close]
+
+    def known_vendors(a) -> dict[str, str]:
+        """Every vendor you've used, by normalized name -> the spelling you use most: Checksum entries and spreadsheet
+        rows first, then the merchants on your statements (so a store is suggested even before you log it)."""
+        from ..categories import label_key
+
+        st = store()
+        spellings: dict[str, Counter] = {}
+        for r in st.conn.execute("SELECT vendor FROM log_entries UNION ALL SELECT vendor FROM sheet_entries"):
+            v = (r["vendor"] or "").strip()
+            if v:
+                spellings.setdefault(label_key(v), Counter())[v] += 10  # what you typed beats a statement's version
+        for t in a.txns:
+            if t.flow in ("spending", "refund", "income"):
+                v = analytics.title(t.merchant)
+                spellings.setdefault(label_key(v), Counter())[v] += 1
+        return {k: c.most_common(1)[0][0] for k, c in spellings.items() if k}
+
+    def check_vendor(a, vendor: str) -> tuple[str, bool, list[str]]:
+        """(the spelling to store, whether it's a near-miss of a known vendor, the close ones). A spelling variant of a
+        known vendor is stored as that vendor; a genuinely new vendor isn't questioned unless it's close to one."""
+        import difflib
+
+        from ..categories import label_key
+
+        known = known_vendors(a)
+        if label_key(vendor) in known:
+            return known[label_key(vendor)], False, []
+        names = list(known.values())
+        lower = {n.lower(): n for n in names}
+        close = difflib.get_close_matches(vendor.strip().lower(), list(lower), n=3, cutoff=0.85)
+        return vendor.strip(), bool(close), [lower[c] for c in close]
+
+    def log_form_from(f) -> dict:
+        form = dict(date=f.get("date", ""), monthly=f.get("monthly") == "1", amount=f.get("amount", ""),
+                    direction=f.get("direction", "out"), vendor=f.get("vendor", "").strip(),
+                    category=f.get("category", "").strip(), notes=f.get("notes", "").strip(),
+                    vendor_ok=f.get("vendor_ok") == "1")
+        if f.get("use"):  # chose an existing category from the did-you-mean
+            form["category"] = f["use"]
+        if f.get("use_vendor"):  # chose a known vendor from the did-you-mean
+            form["vendor"], form["vendor_ok"] = f["use_vendor"], True
+        if f.get("keep_vendor") == "1":
+            form["vendor_ok"] = True
+        return form
+
+    def save_log_form(form: dict, entry_id: int | None, confirm_new: bool):
+        """Validate and store an entry. Returns (None, message) when saved, or (problem, guardrail) to show the form
+        again: problem is an error message; guardrail is a new-category question."""
+        a = analysis()
+        try:
+            d = date.fromisoformat(form["date"])
+        except ValueError:
+            return "Choose a date.", None
+        cents = parse_amount(form["amount"])
+        if not cents:
+            return "Enter an amount, like 12.34.", None
+        if not form["vendor"]:
+            return "Enter who it was paid to (or received from).", None
+        vendor, near_miss, close = check_vendor(a, form["vendor"])
+        if near_miss and not form["vendor_ok"]:
+            return None, dict(kind="vendor", label=vendor, close=close)
+        form["vendor"] = vendor
+        category, guessed = form["category"], ""
+        if not category:
+            category, why = guess_category(a, form["vendor"])
+            guessed = why if category else ""
+        if category:
+            category, is_new, close = check_category(a, category)
+            if is_new and not confirm_new:
+                return None, dict(kind="category", label=category, close=close)
+        signed = -cents if form["direction"] == "out" else cents
+        st = store()
+        try:
+            if entry_id is None:
+                st.add_log_entry(d, signed, form["vendor"], category, form["notes"], day_known=not form["monthly"])
+            else:
+                st.update_log_entry(entry_id, d, signed, form["vendor"], category, form["notes"],
+                                    day_known=not form["monthly"])
+        except StoreError as e:
+            return str(e), None
+        what = f"{form['vendor']} {charts.money(signed)}"
+        return None, (f"Saved: {what}" + (f", {category} (from {guessed})" if guessed else f", {category}" if category else
+                                          ", no category"))
+
+    def log_statuses(month: str) -> dict:
+        """Each spending-log row's key in this month -> what reconciling found: matched (to which charge), amount
+        differs, not in any statement, or waiting for statements."""
+        res, _, _ = run_reconcile()
+        r = (res or {}).get(month)
+        out = {}
+        if not r:
+            return out
+        for m in r.matches:
+            b = m.bank[0]
+            if m.kind == "amount_differs":
+                out[m.sheet.key] = dict(kind="differs", text=f"{b.account}, {b.posted}: {charts.money(b.amount_cents)}",
+                                        diff=sum(x.amount_cents for x in m.bank) - m.sheet.amount_cents)
+            else:
+                out[m.sheet.key] = dict(kind="matched", text=f"{b.account}, {b.posted}" + (f" (+{len(m.bank) - 1} more)" if len(m.bank) > 1 else ""))
+        for f in r.findings:
+            if f.kind == "sheet_only":
+                out[f.sheet.key] = dict(kind="missing", text="not in any statement")
+        for w in r.waiting:
+            out[w.key] = dict(kind="waiting", text="waiting for statements")
+        return out
+
+    def possible_duplicate(row, entries) -> sqlite3.Row | None:
+        """A Checksum entry that looks like the same purchase as a spreadsheet row: same amount, within 3 days."""
+        d = date.fromisoformat(row["entry_date"])
+        for e in entries:
+            if (e["amount_cents"] == row["amount_cents"] and not e["sheet_key"]
+                    and abs((date.fromisoformat(e["entry_date"]) - d).days) <= 3):
+                return e
+        return None
+
+    @app.get("/log")
+    def log_page(form: dict | None = None, problem: str | None = None, guardrail: dict | None = None,
+                 saved: str | None = None, edit_id: int | None = None):
+        st = store()
+        a = analysis()
+        entries_all = st.log_entries()
+        months_with = sorted({e["entry_date"][:7] for e in entries_all} | ({date.today().strftime("%Y-%m")}))
+        month = request.args.get("month") or (form or {}).get("date", "")[:7] or date.today().strftime("%Y-%m")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(404, "Unknown month.")
+        args = request.args
+        if form is None:  # prefilled from a statement charge (Add to log), or a blank form dated today (or in the month shown)
+            today = date.today()
+            if month != today.strftime("%Y-%m"):
+                y_, mm = map(int, month.split("-"))
+                today = date(y_, mm, calendar.monthrange(y_, mm)[1])
+            form = dict(date=args.get("date") or today.isoformat(), monthly=False,
+                        amount=args.get("amount", ""), direction=args.get("direction", "out"),
+                        vendor=args.get("vendor", ""), category=args.get("category", ""), notes="")
+        statuses = log_statuses(month)
+        entries = [dict(e=e, status=statuses.get(f"log|{e['id']}")) for e in st.log_entries(month)]
+        from ..categories import label_key
+
+        rows = st.inbox()
+        incoming = Counter(label_key(r["category"]) for r in rows if r["category"])
+        inbox = []
+        for r in rows:
+            cat, is_new, _ = check_category(a, r["category"], incoming) if r["category"] else (None, False, [])
+            inbox.append(dict(r=r, dup=possible_duplicate(r, entries_all), known=not is_new, category=cat))
+        brought = st.brought_in_keys()
+        tab_rows = [r for r in st.conn.execute(
+            "SELECT e.tab, e.row_hash FROM sheet_entries e JOIN sheet_tabs t ON t.tab = e.tab WHERE printf('%04d-%02d', t.year, t.month) = ?",
+            (month,)) if f"{r['tab']}|{r['row_hash']}" not in brought]
+        y, m_ = map(int, month.split("-"))
+        prev_m = f"{y - (m_ == 1)}-{12 if m_ == 1 else m_ - 1:02d}"
+        next_m = f"{y + (m_ == 12)}-{1 if m_ == 12 else m_ + 1:02d}"
+        return render_template("log.html", month=month, month_name=month_name, prev_m=prev_m, next_m=next_m,
+                               entries=entries, form=form, problem=problem, guardrail=guardrail, saved=saved,
+                               edit_id=edit_id, categories=known_categories(a), inbox=inbox,
+                               vendors=sorted(known_vendors(a).values(), key=str.lower),
+                               started=st.setting("log_started"), months_with=months_with,
+                               sheet_tabs=sorted({r["tab"] for r in tab_rows}), sheet_count=len(tab_rows),
+                               total_out=-sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] < 0),
+                               total_in=sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] > 0),
+                               editing=st.log_entry(edit_id) if edit_id else None)
+
+    @app.post("/log/add")
+    def log_add():
+        form = log_form_from(request.form)
+        problem, result = save_log_form(form, None, request.form.get("confirm_new") == "1")
+        if problem or isinstance(result, dict):
+            return log_page(form=form, problem=problem, guardrail=result if isinstance(result, dict) else None)
+        # back to the top with a blank form for the next entry, keeping the date (for logging a batch of receipts)
+        return redirect(url_for("log_page", month=form["date"][:7], saved=result, date=form["date"]))
+
+    @app.get("/log/<int:entry_id>/edit")
+    def log_edit_page(entry_id: int):
+        e = store().log_entry(entry_id)
+        if e is None:
+            abort(404, "No such entry.")
+        form = dict(date=e["entry_date"], monthly=not e["day_known"], amount=f"{abs(e['amount_cents']) / 100:.2f}",
+                    direction="out" if e["amount_cents"] < 0 else "in", vendor=e["vendor"], category=e["category"] or "",
+                    notes=e["notes"] or "")
+        return log_page(form=form, edit_id=entry_id)
+
+    @app.post("/log/<int:entry_id>/edit")
+    def log_edit(entry_id: int):
+        form = log_form_from(request.form)
+        problem, result = save_log_form(form, entry_id, request.form.get("confirm_new") == "1")
+        if problem or isinstance(result, dict):
+            return log_page(form=form, problem=problem, guardrail=result if isinstance(result, dict) else None,
+                            edit_id=entry_id)
+        return redirect(url_for("log_page", month=form["date"][:7], saved=result) + "#entries")
+
+    @app.post("/log/<int:entry_id>/delete")
+    def log_delete(entry_id: int):
+        e = store().log_entry(entry_id)
+        if e is None:
+            abort(404, "No such entry.")
+        store().delete_log_entry(entry_id)
+        return redirect(url_for("log_page", month=e["entry_date"][:7],
+                                saved=f"Deleted: {e['vendor']} {charts.money(e['amount_cents'])}") + "#entries")
+
+    @app.post("/log/bring-in")
+    def log_bring_in():
+        """Copy synced spreadsheet rows into the Checksum log (keeping their key, so they count once). A row whose
+        category isn't one of yours needs one chosen (or confirmed) first."""
+        from ..categories import label_key
+
+        st, a = store(), analysis()
+        keys = request.form.getlist("key")
+        rows = st.inbox()
+        by_key = {f"{r['tab']}|{r['row_hash']}": r for r in rows}
+        incoming = Counter(label_key(r["category"]) for r in rows if r["category"])
+        done, skipped = 0, 0
+        for k in keys:
+            r = by_key.get(k)
+            if r is None:
+                continue
+            cat = request.form.get(f"category:{k}", r["category"] or "").strip() or None
+            if cat:
+                cat, is_new, _ = check_category(a, cat, incoming)
+                if is_new and request.form.get(f"confirm:{k}") != "1":
+                    skipped += 1
+                    continue
+            try:
+                st.add_log_entry(date.fromisoformat(r["entry_date"]), r["amount_cents"], r["vendor"], cat, r["notes"],
+                                 day_known=bool(r["day_known"]), sheet_key=k)
+                done += 1
+            except StoreError:
+                skipped += 1
+        msg = f"Brought in {done} entr{'y' if done == 1 else 'ies'} from Google Sheets."
+        if skipped:
+            msg += f" {skipped} need a category first (shown below)."
+        return redirect(url_for("log_page", month=request.form.get("month") or None, saved=msg) + "#inbox")
+
+    @app.post("/log/link")
+    def log_link():
+        try:
+            store().link_sheet_row(int(request.form.get("entry", "0")), request.form.get("key", ""))
+        except (ValueError, StoreError) as e:
+            return error_page(str(e) if isinstance(e, StoreError) else "Unknown entry.", 400)
+        return redirect(url_for("log_page", month=request.form.get("month") or None,
+                                saved="Marked as the same purchase: the spreadsheet row won't be counted again.") + "#inbox")
 
     @app.get("/sheet")
     def sheet():

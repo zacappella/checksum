@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Reconcile {{ month }} &middot; Checksum{% endblock %}
 {% macro money(c) %}<span class="{{ 'in' if c > 0 else 'out' }}">{{ c | flow }}</span>{% endmacro %}
-{% macro sheet_line(s) %}<strong>Sheet</strong> {{ s.tab }} row {{ s.row_number }} &middot;
+{% macro sheet_line(s) %}{% if s.key.startswith("log|") %}<strong>Log</strong> <a href="{{ url_for('log_edit_page', entry_id=s.row_number) }}#add">Checksum entry</a>{% else %}<strong>Sheet</strong> {{ s.tab }} row {{ s.row_number }}{% endif %} &middot;
   {% if s.day_known %}{{ s.entry_date }}{% else %}{{ s.entry_date.isoformat()[:7] }} (monthly){% endif %} &middot;
   {{ s.vendor }}{% if s.category %} <span class="muted">({{ s.category }})</span>{% endif %} &middot; {{ money(s.amount_cents) }}{% endmacro %}
 {% macro bank_line(b) %}<strong>Bank</strong> {{ b.posted }} &middot; {{ b.account }} &middot; {{ b.description }} &middot; {{ money(b.amount_cents) }}{% endmacro %}
@@ -74,6 +74,7 @@ accounts.</p>
         <div class="buttons">
           <button type="submit" name="decision" value="dismissed">Not an issue</button>
           {% if f.kind == "sheet_only" %}<button type="submit" name="decision" value="other_account" class="secondary">Other account</button>{% endif %}
+          {% if f.kind == "bank_only" %}{% set b = f.bank[0] %}<a class="button secondary" href="{{ url_for('log_page', month=b.posted.isoformat()[:7], date=b.posted.isoformat(), amount='%.2f' | format((b.amount_cents | abs) / 100), direction='out' if b.amount_cents < 0 else 'in', vendor=vendor_of(b.description)) }}#add">Add to log</a>{% endif %}
           <button type="submit" name="decision" value="confirmed" class="secondary">Needs fixing</button>
         </div>
       {% endif %}

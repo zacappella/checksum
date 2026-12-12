@@ -1,10 +1,62 @@
 # Spending log
 
-The spending log is your own record of spending: typically a spreadsheet with one tab (or one file) per month and one
-row per purchase. Checksum reads it **read-only** and checks it against your statements.
+The spending log is your own record of spending, one entry per purchase, checked against your statements. Keep it in
+**Checksum** (the *Spending log* page), in a **spreadsheet** (CSV files or Google Drive, read-only), or both: entries
+from either are counted together, so a spreadsheet can stay a backup way to log when you can't get to Checksum.
 
 ![Spending log page](../assets/screenshots/spending-log.png#only-light)
 ![Spending log page](../assets/screenshots/spending-log-dark.png#only-dark)
+
+## Logging in Checksum { #checksum }
+
+On *Spending log*, add an entry: the date (or *Monthly* for a bill without an exact day), the amount, whether you spent
+or received it, the vendor, a category and optional notes. After *Add*, the page stays on the form, blank and keeping the date, ready for the next entry; a
+confirmation above it says what was saved. Each month's entries are listed with what checking them
+against your statements found: **matched** (and to which charge), **amount differs** (by how much), **not in any
+statement**, or **waiting for statements** for a month the statements don't reach yet. *Edit* and *Delete* are on each
+row; the arrows at the top go to other months.
+
+**Vendor guardrails** keep the same store from being logged under different names:
+
+- the vendor box suggests, as you type, every vendor you've used: in Checksum, in your spreadsheet, and the merchants on
+  your statements (so a store is suggested even before you first log it);
+- a different spelling of a known vendor ("corner cafe ") is stored as that vendor;
+- a name that's very close to a known vendor but not the same ("Corner Caffe") isn't saved until you choose: *Use
+  Corner Cafe*, or *Keep* the name as typed. A genuinely new vendor is saved without a question.
+
+**Category guardrails** keep categories from drifting:
+
+- the category box suggests your categories, and a different spelling of one ("groceries ", "Grocery") is stored as
+  that category;
+- a name that isn't one of your categories isn't saved until you choose: *"Grocries" isn't one of your categories. Did
+  you mean Groceries?* with a button for each close match and one to create the new category;
+- left empty, the category is what you logged for that vendor before, its [merchant's category](categories.md), what
+  its statement charges are, or a description rule, and the confirmation says which.
+
+**From a statement charge:** on [Reconcile](reconcile.md), an *in a statement, not in the sheet* finding has **Add to
+log**, which opens the form with its date, amount and vendor filled in.
+
+Entries live in Checksum's database, which is [backed up](backups.md) automatically.
+
+## A spreadsheet as a backup way to log { #inbox }
+
+Once you've added your first entry in Checksum, spreadsheet rows dated from then on (for example ones you added on the
+go) are listed under **From Google Sheets, not in Checksum yet**. They already count in Reconcile and Cash flow while
+they wait.
+
+- **Bring in** copies the ticked rows into Checksum: each one's category goes through the same guardrails (a row whose
+  category isn't one of yours needs one chosen, or confirmed as new), and from then on the spreadsheet row isn't counted
+  again.
+- A row that **looks like an entry you already made** (same amount, within three days) is flagged and left unticked;
+  **Same purchase: don't count it twice** links them instead.
+
+Spreadsheet months from before you started logging in Checksum keep counting as they are; there's nothing to bring in.
+The spreadsheet's own sync page is *Google Sheets* (linked from *Spending log*):
+
+![Google Sheets page](../assets/screenshots/google-sheets.png#only-light)
+![Google Sheets page](../assets/screenshots/google-sheets-dark.png#only-dark)
+
+The rest of this page is about the spreadsheet.
 
 ## It's optional { #optional }
 

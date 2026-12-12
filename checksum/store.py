@@ -260,6 +260,25 @@ CREATE TABLE IF NOT EXISTS category_buckets (
 );
 """)  # v10
 
+MIGRATIONS.append("""
+-- The spending log kept in Checksum. Rows brought in from a synced spreadsheet keep that row's key (tab|row_hash), so
+-- the spreadsheet row isn't counted a second time; amount_cents: negative = money out, as everywhere.
+CREATE TABLE IF NOT EXISTS log_entries (
+  id INTEGER PRIMARY KEY,
+  entry_date TEXT NOT NULL,
+  day_known INTEGER NOT NULL DEFAULT 1,
+  amount_cents INTEGER NOT NULL,
+  vendor TEXT NOT NULL,
+  category TEXT,
+  notes TEXT,
+  sheet_key TEXT UNIQUE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_log_entries_date ON log_entries (entry_date);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+""")  # v11
+
 BUCKET_COLORS = ("blue", "amber", "teal", "violet", "rose", "green", "slate")
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -322,6 +341,18 @@ class ImportResult:
     new: int
     duplicates: int
     warnings: list[str] = field(default_factory=list)
+
+
+LOG_TAB = "Checksum log"  # what log entries are called where spreadsheet rows show their tab
+
+
+def log_row(r: sqlite3.Row):
+    """A Checksum log entry in the shape the reconciler and the analysis use for spreadsheet rows."""
+    from .reconcile import SheetRow
+
+    d = date.fromisoformat(r["entry_date"])
+    return SheetRow(f"log|{r['id']}", LOG_TAB, d.year, d.month, r["id"], d, bool(r["day_known"]), r["amount_cents"],
+                    r["vendor"], r["category"])
 
 
 def suggest_account(accounts, stmt: ParsedStatement, *, strict: bool = False):
@@ -602,15 +633,21 @@ class Store:
 
         tabs = self.sheet_tabs()
         months = sorted({(t["year"], t["month"]) for t in tabs})
-        if not months:
+        if not months and not self.conn.execute("SELECT 1 FROM log_entries LIMIT 1").fetchone():
             return [], [], []
-        lo = month_bounds(*months[0])[0] - timedelta(days=15)
-        hi = month_bounds(*months[-1])[1] + timedelta(days=15)
+        brought_in = self.brought_in_keys()  # counted through their Checksum copy
         sheet = [SheetRow(f"{r['tab']}|{r['row_hash']}", r["tab"], r["year"], r["month"], r["row_number"],
                           date.fromisoformat(r["entry_date"]), bool(r["day_known"]), r["amount_cents"], r["vendor"],
                           r["category"])
                  for r in self.conn.execute("""SELECT e.*, t.year, t.month FROM sheet_entries e
-                                               JOIN sheet_tabs t ON t.tab = e.tab ORDER BY e.tab, e.row_number""")]
+                                               JOIN sheet_tabs t ON t.tab = e.tab ORDER BY e.tab, e.row_number""")
+                 if f"{r['tab']}|{r['row_hash']}" not in brought_in]
+        sheet += [log_row(r) for r in self.conn.execute("SELECT * FROM log_entries ORDER BY entry_date, id")]
+        months = sorted(set(months) | {(s.year, s.month) for s in sheet})
+        if not months:
+            return [], [], []
+        lo = month_bounds(*months[0])[0] - timedelta(days=15)
+        hi = month_bounds(*months[-1])[1] + timedelta(days=15)
         bank = [BankRow(f"{r['account_id']}|{r['row_hash']}", r["id"], r["account_id"], r["account_name"],
                         date.fromisoformat(r["posted"]), r["amount_cents"], r["description"])
                 for r in self.conn.execute("""SELECT t.*, a.name AS account_name FROM bank_txns t
@@ -684,7 +721,7 @@ class Store:
         from .categories import KEEP, Categorizer
 
         labels, chosen = Counter(), set()
-        for table in ("sheet_entries", "merchant_categories", "txn_categories"):
+        for table in ("sheet_entries", "log_entries", "merchant_categories", "txn_categories"):
             for r in self.conn.execute(f"SELECT category AS c, COUNT(*) AS n FROM {table} GROUP BY category"):
                 if r["c"] and r["c"].strip():
                     labels[r["c"].strip()] += r["n"]
@@ -696,6 +733,104 @@ class Store:
             if r["target"]:
                 labels[r["target"]] += 0  # a target you typed is a category even before anything uses it
         return Categorizer(labels, merges, tuple(getattr(rules, "category_rules", ()) or ()), chosen=frozenset(chosen))
+
+    # ---- the spending log kept in Checksum ----
+
+    def log_entries(self, month: str | None = None) -> list[sqlite3.Row]:
+        if month:
+            return list(self.conn.execute("SELECT * FROM log_entries WHERE substr(entry_date, 1, 7) = ? "
+                                          "ORDER BY entry_date, id", (month,)))
+        return list(self.conn.execute("SELECT * FROM log_entries ORDER BY entry_date, id"))
+
+    def log_entry(self, entry_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM log_entries WHERE id=?", (entry_id,)).fetchone()
+
+    @staticmethod
+    def _check_log(entry_date: date, amount_cents: int, vendor: str, category: str | None, notes: str | None) -> None:
+        if not isinstance(entry_date, date):
+            raise StoreError("A date is needed.")
+        if not amount_cents:
+            raise StoreError("An amount is needed.")
+        if abs(amount_cents) > 10 ** 11:
+            raise StoreError("That amount is too large.")
+        if not (vendor or "").strip() or len(vendor) > 80:
+            raise StoreError("A vendor is needed (up to 80 characters).")
+        if category and len(category) > 40:
+            raise StoreError("Category names are at most 40 characters.")
+        if notes and len(notes) > 300:
+            raise StoreError("Notes are at most 300 characters.")
+
+    def add_log_entry(self, entry_date: date, amount_cents: int, vendor: str, category: str | None = None,
+                      notes: str | None = None, *, day_known: bool = True, sheet_key: str | None = None) -> int:
+        """amount_cents: negative = money out. day_known False: a monthly entry (dated the 1st)."""
+        self._check_log(entry_date, amount_cents, vendor, category, notes)
+        if not day_known:
+            entry_date = entry_date.replace(day=1)
+        now = _now()
+        self.set_setting("log_started", self.setting("log_started") or date.today().isoformat())
+        with self.conn:
+            try:
+                cur = self.conn.execute(
+                    "INSERT INTO log_entries (entry_date, day_known, amount_cents, vendor, category, notes, sheet_key, "
+                    "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (entry_date.isoformat(), int(day_known), amount_cents, vendor.strip(), (category or "").strip() or None,
+                     (notes or "").strip() or None, sheet_key, now, now))
+            except sqlite3.IntegrityError:
+                raise StoreError("That spreadsheet row is already in Checksum.")
+        return cur.lastrowid
+
+    def update_log_entry(self, entry_id: int, entry_date: date, amount_cents: int, vendor: str,
+                         category: str | None = None, notes: str | None = None, *, day_known: bool = True) -> None:
+        if self.log_entry(entry_id) is None:
+            raise StoreError("No such entry.")
+        self._check_log(entry_date, amount_cents, vendor, category, notes)
+        if not day_known:
+            entry_date = entry_date.replace(day=1)
+        with self.conn:
+            self.conn.execute("UPDATE log_entries SET entry_date=?, day_known=?, amount_cents=?, vendor=?, category=?, "
+                              "notes=?, updated_at=? WHERE id=?",
+                              (entry_date.isoformat(), int(day_known), amount_cents, vendor.strip(),
+                               (category or "").strip() or None, (notes or "").strip() or None, _now(), entry_id))
+
+    def delete_log_entry(self, entry_id: int) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM log_entries WHERE id=?", (entry_id,))
+
+    def brought_in_keys(self) -> set[str]:
+        return {r[0] for r in self.conn.execute("SELECT sheet_key FROM log_entries WHERE sheet_key IS NOT NULL")}
+
+    def link_sheet_row(self, entry_id: int, sheet_key: str) -> None:
+        """Mark a spreadsheet row as the same purchase as an existing Checksum entry, so it isn't counted twice."""
+        if self.log_entry(entry_id) is None:
+            raise StoreError("No such entry.")
+        with self.conn:
+            try:
+                self.conn.execute("UPDATE log_entries SET sheet_key=?, updated_at=? WHERE id=? AND sheet_key IS NULL",
+                                  (sheet_key, _now(), entry_id))
+            except sqlite3.IntegrityError:
+                raise StoreError("That spreadsheet row is already in Checksum.")
+
+    def inbox(self) -> list[sqlite3.Row]:
+        """Synced spreadsheet rows dated since you started logging in Checksum, not brought in (or matched) yet."""
+        started = self.setting("log_started")
+        if not started:
+            return []
+        brought_in = self.brought_in_keys()
+        return [r for r in self.conn.execute("SELECT * FROM sheet_entries WHERE entry_date >= ? ORDER BY entry_date, tab, "
+                                             "row_number", (started,))
+                if f"{r['tab']}|{r['row_hash']}" not in brought_in]
+
+    def setting(self, key: str) -> str | None:
+        r = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r[0] if r else None
+
+    def set_setting(self, key: str, value: str | None) -> None:
+        with self.conn:
+            if value is None:
+                self.conn.execute("DELETE FROM settings WHERE key=?", (key,))
+            else:
+                self.conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET "
+                                  "value=excluded.value", (key, value))
 
     # ---- buckets ----
 

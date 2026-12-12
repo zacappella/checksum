@@ -1,8 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Spending log &middot; Checksum{% endblock %}
+{% block title %}Google Sheets &middot; Checksum{% endblock %}
 {% block main %}
-<h1>Spending log</h1>
-<p>Your Google Sheets log, read-only. Each monthly tab is read, parsed, and checked for rows that can't be understood.</p>
+<p class="eyebrow"><a href="{{ url_for('log_page') }}">Spending log</a></p>
+<h1>Google Sheets</h1>
+<p>Your spreadsheet log, read-only: a backup way to log when you can't reach Checksum (rows added since you started
+   logging in Checksum show up on the <a href="{{ url_for('log_page') }}#inbox">Spending log</a> page to bring in). Each
+   monthly tab is read, parsed, and checked for rows that can't be understood.</p>
 
 {% if no_log %}
   <div class="banner info" role="status"><strong>No spending log set up.</strong> It's optional: statements, cash flow,
