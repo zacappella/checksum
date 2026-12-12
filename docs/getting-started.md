@@ -65,7 +65,7 @@ Set `CHECKSUM_HOME` to use a different folder, for example to try the demo data.
 2. **Log your spending** (optional): add entries on the **Spending log** page, and/or keep a spreadsheet. For a
    spreadsheet, run `.venv/bin/python -m checksum sheet init` to create a commented `config.toml`, point it at a CSV
    folder or a Google Drive folder, and sync it from *Spending log* → *Google Sheets* (a Google source also syncs on its
-   own when you open the Overview). Without any log, everything except Reconcile still works.
+   own when you open the Overview). Without any log, everything except Anomalies still works.
    [More](guide/spending-log.md)
 3. **Set up backups off this computer** ([Backups and recovery](guide/backups.md)): what you type into Checksum exists
    only in its database.
@@ -76,7 +76,7 @@ Set `CHECKSUM_HOME` to use a different folder, for example to try the demo data.
 
 1. Download the new statements into your statements folder and run the folder import (only new ones are imported).
 2. Open the Overview: a Google spending log syncs automatically; a CSV one needs a fresh export and **Sync now**.
-3. Review what's new on **Reconcile** and **Insights**.
+3. Look at what's new on **Anomalies** and **Insights**.
 
 ## Starting over
 

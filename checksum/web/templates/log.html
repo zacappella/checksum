@@ -151,8 +151,7 @@
     <td class="num {{ 'out' if e.amount_cents < 0 else 'in' }}">{{ e.amount_cents | flow }}</td>
     <td>{% if not s %}<span class="muted small">&mdash;</span>
       {% elif s.kind == "matched" %}<span class="pill ok">matched</span> <span class="muted small">{{ s.text }}</span>
-      {% elif s.kind == "differs" %}<span class="chip warn">amount differs {{ s.diff | flow }}</span> <span class="muted small">{{ s.text }}</span>
-      {% elif s.kind == "missing" %}<span class="chip up">not in any statement</span>
+      {% elif s.kind == "missing" %}<span class="pill low">no statement charge</span>
       {% else %}<span class="pill low">waiting for statements</span>{% endif %}</td>
     <td class="nowrap"><a href="{{ url_for('log_edit_page', entry_id=e.id) }}#add">Edit</a>
       <form class="inline" method="post" action="{{ url_for('log_delete', entry_id=e.id) }}">
@@ -165,13 +164,13 @@
 {% endif %}
 {% if sheet_tabs %}<p class="muted">Also {{ sheet_count }} row{{ "s" if sheet_count != 1 }} for {{ month_name(month) }} in your
    spreadsheet ({% for t in sheet_tabs %}<a href="{{ url_for('sheet_tab', name=t) }}">{{ t }}</a>{{ ", " if not loop.last }}{% endfor %}),
-   counted alongside these in <a href="{{ url_for('reconcile_page', month=month) }}">Reconcile</a> and
+   counted alongside these in <a href="{{ url_for('reconcile_page', month=month) }}">Anomalies</a> and
    <a href="{{ url_for('cashflow', month=month) }}">Cash flow</a>.</p>{% endif %}
 
 {% if inbox %}
 <h2 id="inbox">From Google Sheets, not in Checksum yet <span class="muted">{{ inbox | length }}</span></h2>
 <p class="muted">Rows added to your spreadsheet since you started logging in Checksum ({{ started }}), for when you
-   couldn't get to the app. They already count in Reconcile and Cash flow. <strong>Bring in</strong> copies a row into
+   couldn't get to the app. They already count in Anomalies and Cash flow. <strong>Bring in</strong> copies a row into
    Checksum (its category checked like any entry), and the spreadsheet row isn't counted again.</p>
 <form method="post" action="{{ url_for('log_bring_in') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">

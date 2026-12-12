@@ -13,8 +13,9 @@ On *Spending log*, add an entry: the date (the ‹ › beside it move it a day a
 or *Monthly* for a bill without an exact day), the amount, whether you spent
 or received it, the vendor, a category and optional notes. After *Add*, the page stays on the form, blank and keeping the date, ready for the next entry; a
 confirmation above it says what was saved. Each month's entries are listed with what checking them
-against your statements found: **matched** (and to which charge), **amount differs** (by how much), **not in any
-statement**, or **waiting for statements** for a month the statements don't reach yet. *Edit* and *Delete* are on each
+against your statements found: **matched** (to which charge, and the charged amount when it differs from what you
+logged), **no statement charge** (cash, or an account that isn't imported), or **waiting for statements** for a month
+the statements don't reach yet. *Edit* and *Delete* are on each
 row; the arrows at the top go to other months.
 
 **Vendor guardrails** keep the same store from being logged under different names:
@@ -61,15 +62,16 @@ standing transfer). Charges marked not bills are listed below it, each with **Su
 Bills aren't logged on their own: one click a month keeps you looking at the amounts, so a bill that went up, or a
 subscription you meant to cancel, gets noticed.
 
-**From a statement charge:** on [Reconcile](reconcile.md), an *in a statement, not in the sheet* finding has **Add to
-log**, which opens the form with its date, amount and vendor filled in.
+**From statement charges:** on [Anomalies](anomalies.md), charges that were never logged can be added in one go
+(**Add checked to log**), or one at a time with **Edit before adding**, which opens this form with the charge's date,
+amount and vendor filled in.
 
 Entries live in Checksum's database, which is [backed up](backups.md) automatically.
 
 ## A spreadsheet as a backup way to log { #inbox }
 
 Once you've added your first entry in Checksum, spreadsheet rows dated from then on (for example ones you added on the
-go) are listed under **From Google Sheets, not in Checksum yet**. They already count in Reconcile and Cash flow while
+go) are listed under **From Google Sheets, not in Checksum yet**. They already count in Anomalies and Cash flow while
 they wait.
 
 - **Bring in** copies the checked rows into Checksum: each one's category goes through the same guardrails (a row whose
@@ -111,14 +113,14 @@ for it, and nothing warns about it. A *broken* `config.toml` is still reported.
 
 What a log adds:
 
-- [Reconcile](reconcile.md): what you logged checked against what the bank shows;
+- [Anomalies](anomalies.md): charges in your statements you never logged;
 - categories: most transactions get theirs from the spreadsheet row they match, and other charges from the same
   merchant learn it. Without a log, categories come from the built-in description rules and from what you set on
   [Categories](categories.md). Labels typed slightly differently are counted together, and likely duplicates are
   suggested for merging there.
 
 **Skipping months is fine too.** Months with statements but no spending-log tab (before you started logging, or a month
-you didn't log) simply aren't reconciled; Reconcile lists them as *not tracked*, and they count everywhere else as usual.
+you didn't log) simply aren't checked; Anomalies lists them as *not tracked*, and they count everywhere else as usual.
 
 ## Layout Checksum understands
 

@@ -138,57 +138,55 @@ class TestReconcilePage(Base):
         r = self.client.get("/reconcile", query_string=q)
         return r.status_code, r.get_data(as_text=True)
 
-    def test_page_shows_matches_findings_and_set_aside(self):
+    def fp_of(self, html, text):
+        import re
+        return re.search(re.escape(text) + r'.*?name="fp" value="([0-9a-f]+)"', html, re.S).group(1)
+
+    def test_page_shows_unlogged_charges_and_the_rest_for_reference(self):
         code, html = self.page()
         self.assertEqual(code, 200)
-        self.assertIn("<h1>Reconcile 2026-03</h1>", html)
-        self.assertIn("In the sheet, not in any statement", html)  # Nowhere Cafe
-        self.assertIn("Nowhere Cafe", html)
-        self.assertIn("Amount differs", html)  # Fuel 41.00 vs FUEL STATION 40.00
-        self.assertIn("In a statement, not in the sheet", html)  # HARDWARE STORE on the card
-        self.assertIn("Matched (2)", html)  # grocery + payroll
+        self.assertIn("<h1>Anomalies 2026-03</h1>", html)
+        self.assertIn('href="/anomalies" aria-current="page">Anomalies', html)
+        unlogged = html.split('<h2 id="unlogged">')[1].split("<h2>For reference</h2>")[0]
+        self.assertIn("HARDWARE STORE", unlogged)  # the only charge never logged
+        self.assertNotIn("Nowhere Cafe", unlogged)
+        self.assertNotIn("FUEL STATION", unlogged)
+        self.assertIn("Add checked to log (1)", html)
+        self.assertIn("Logged at a different amount (1): you logged\n    $1.00 more than was charged", html)  # 41.00 vs 40.00
+        self.assertIn("Logged, no charge in any statement (1)", html)  # Nowhere Cafe
+        self.assertIn("Logged and charged (2)", html)  # grocery + payroll
         self.assertIn("Dividend Deposit", html)  # set aside
-        self.assertIn('href="/reconcile" aria-current="page">Reconcile', html)
+        self.assertNotIn("Needs fixing", html)
+        self.assertEqual(self.client.get("/anomalies").status_code, 200)
 
-    def test_decisions_other_account_undo_and_overview(self):
+    def test_flag_leave_out_undo_and_overview(self):
         _, html = self.page()
-        import re
-        fps = re.findall(r'name="fingerprint" value="([0-9a-f]+)"', html)
-        self.assertEqual(len(fps), 3)
-        self.assertIn("2026-03: 3 difference(s)", self.client.get("/").get_data(as_text=True))
-        cafe = re.search(r'Nowhere Cafe.*?name="fingerprint" value="([0-9a-f]+)"', html, re.S).group(1)
-        r = self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "other_account"})
+        fp = self.fp_of(html, "HARDWARE STORE")
+        self.assertIn("2026-03: 1 charge in your statements you didn&#39;t log.", self.client.get("/").get_data(as_text=True))
+        r = self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "confirmed", "note": "not me"})
         self.assertEqual(r.status_code, 302)
-        _, html = self.page(status="dismissed")
-        self.assertIn("Paid from an account that isn&#39;t imported.", html)
-        self.assertIn("To review (2)", html)
-        self.assertIn("2026-03: 2 difference(s)", self.client.get("/").get_data(as_text=True))
-        self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "reopen"})
-        self.assertIn("To review (3)", self.page()[1])
-
-    def test_needs_fixing_then_fixed_in_the_sheet(self):
-        import re
         _, html = self.page()
-        cafe = re.search(r'Nowhere Cafe.*?name="fingerprint" value="([0-9a-f]+)"', html, re.S).group(1)
-        self.post("/reconcile/decide", {"fingerprint": cafe, "month": "2026-03", "decision": "confirmed", "note": "typo?"})
-        self.assertIn("Needs fixing (1)", self.page()[1])
-        (self.csv / "Mar 2026.csv").write_text(MARCH.replace("6,12.00,Nowhere Cafe,Food,,\n", ""))
-        self.post("/sheet/sync")
+        self.assertIn("Flagged to look into", html)
+        self.assertIn("not me", html)
+        self.assertIn("None: every charge in 2026-03", html)
+        self.assertNotIn("2026-03: 1 charge", self.client.get("/").get_data(as_text=True))
+        self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "reopen"})
+        self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "dismissed"})
         _, html = self.page()
-        self.assertIn("Fixed since you flagged them", html)
-        self.assertIn("typo?", html)
+        self.assertIn("Left out of the log (1)", html)
+        self.assertNotIn("Flagged to look into", html)
+        self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "reopen"})
+        self.assertIn("Add checked to log (1)", self.page()[1])
 
     def test_bad_requests(self):
         self.assertEqual(self.page(month="2025-01")[0], 404)
-        self.assertEqual(self.page(status="weird")[0], 400)
         r = self.post("/reconcile/decide", {"fingerprint": "0" * 24, "month": "2026-03", "decision": "dismissed"})
         self.assertEqual(r.status_code, 400)
-        _, html = self.page()
-        import re
-        fp = re.findall(r'name="fingerprint" value="([0-9a-f]+)"', html)[0]
+        fp = self.fp_of(self.page()[1], "HARDWARE STORE")
         self.assertEqual(self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "maybe"}).status_code, 400)
         self.assertEqual(self.post("/reconcile/decide", {"fingerprint": fp, "month": "2026-03", "decision": "dismissed"},
                                    csrf="bad").status_code, 403)
+        self.assertEqual(self.client.post("/reconcile/fix").status_code in (403, 404, 405), True)  # the amount fixes are gone
 
     def test_empty_state(self):
         from checksum.web import create_app
@@ -196,7 +194,7 @@ class TestReconcilePage(Base):
         app = create_app(TOKEN, db_path=Path(self.tmp) / "empty.db", config_loader=lambda: self.cfg)
         c = app.test_client()
         self.login(c)
-        self.assertIn("Nothing to reconcile yet", c.get("/reconcile").get_data(as_text=True))
+        self.assertIn("Nothing to check yet", c.get("/anomalies").get_data(as_text=True))
 
 
 if __name__ == "__main__":
@@ -251,13 +249,13 @@ class TestInProgressPages(Base):
     def test_reconcile_waits_and_overview_stays_quiet(self):
         code, html = self.page(month="2026-04")
         self.assertEqual(code, 200)
-        self.assertIn("In progress: waiting for statements.", html)
-        self.assertIn("regularly used accounts run to 2026-03-31", html)
-        self.assertIn("Waiting for statements (4)", html)
-        self.assertIn("Nothing to review until 2026-04&#39;s statements are imported.", html)
+        self.assertIn("2026-04 isn't over in your statements yet.", html)
+        self.assertIn("They run to 2026-03-31", html)
+        self.assertIn("Not covered by statements yet (4)", html)
+        self.assertIn("None so far.", html)
         home = self.client.get("/").get_data(as_text=True)
         self.assertNotIn("2026-04:", home)
-        self.assertIn("2026-03: 3 difference(s)", home)  # March is still checked as before
+        self.assertIn("2026-03: 1 charge in your statements", home)  # March is still checked as before
 
     def test_cash_flow_and_trends_use_the_spending_log(self):
         html = self.client.get("/cashflow").get_data(as_text=True)

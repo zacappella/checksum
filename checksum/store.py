@@ -1262,9 +1262,14 @@ class Store:
         sql.append("ORDER BY p.severity, p.tab, p.row_number")
         return self.conn.execute(" ".join(sql), args).fetchall()
 
-    def issue_counts(self) -> dict[str, int]:
+    def issue_counts(self, after: date | None = None) -> dict[str, int]:
+        """Spreadsheet-row problems by review status. With after, only those in months that end after it: months the
+        statements don't fully cover yet, where the spreadsheet is still the best record."""
         rows = self.conn.execute("""SELECT COALESCE(r.decision, 'open') AS status, COUNT(*) AS n FROM sheet_problems p
-                                    LEFT JOIN sheet_reviews r ON r.fingerprint = p.fingerprint GROUP BY 1""")
+                                    JOIN sheet_tabs t ON t.tab = p.tab
+                                    LEFT JOIN sheet_reviews r ON r.fingerprint = p.fingerprint
+                                    WHERE ? IS NULL OR date(printf('%04d-%02d-01', t.year, t.month), '+1 month', '-1 day') > ?
+                                    GROUP BY 1""", (after and after.isoformat(),) * 2)
         counts = {s: 0 for s in ISSUE_STATUSES}
         counts.update({r["status"]: r["n"] for r in rows})
         return counts

@@ -30,7 +30,7 @@ In order of priority:
 
 1. **This charge**: a category you set on one transaction (a one-off like a house deposit or a check).
 2. **Its merchant**: a category you set for every charge from the merchant.
-3. **The spending log**: the category of the sheet row it was matched to on [Reconcile](reconcile.md).
+3. **The spending log**: the category of the log entry it was matched to (see [Anomalies](anomalies.md#what-gets-matched-briefly)).
 4. **Learned**: the category most often used for the same merchant's matched transactions in the same direction:
    a deposit only learns from deposits, a charge only from charges (so money you receive through a payment app
    doesn't take the category of what you paid through it).

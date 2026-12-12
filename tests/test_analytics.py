@@ -415,7 +415,7 @@ class TestWithoutASpendingLog(PagesBase):
         sheet = c.get("/sheet").get_data(as_text=True)
         self.assertIn("No spending log set up.", sheet)
         self.assertNotIn("Not configured", sheet)
-        self.assertIn("Reconcile compares a spending log with", c.get("/reconcile").get_data(as_text=True))
+        self.assertIn("Anomalies compares a spending log with", c.get("/reconcile").get_data(as_text=True))
         trends = c.get("/trends").get_data(as_text=True)
         self.assertNotIn("<dt>In your sheet</dt>", trends)
         self.assertNotIn("<strong>In your sheet</strong>", trends)
@@ -456,4 +456,4 @@ class TestWithoutASpendingLog(PagesBase):
     def test_reconcile_names_months_without_a_log_tab(self):
         self.sync_tab("Sep 2026")
         html = self.get("/reconcile")[1]
-        self.assertIn("Not tracked in your spending log, so not reconciled: 2026-07 – 2026-08, 2026-10.", html)
+        self.assertIn("Not tracked in your spending log, so not checked: 2026-07 – 2026-08, 2026-10.", html)

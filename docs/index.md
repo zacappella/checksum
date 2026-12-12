@@ -27,10 +27,11 @@ browser, and sends nothing anywhere.
     Your monthly budgeting spreadsheet, from a folder of CSV files or straight from Google Drive (Google Sheets and
     Excel files), synced automatically when it's stale. [Spending log](guide/spending-log.md)
 
--   **Reconciles the two**
+-   **Spots what you didn't log**
 
-    Every spreadsheet row is matched to a bank or card transaction. What's left over is what needs a look: a typo,
-    a purchase never logged, or something paid from another account. [Reconcile](guide/reconcile.md)
+    Each log entry is matched to its bank or card charge, which gives the charge your category and vendor name.
+    A charge nothing matches is the one to look at: a forgotten subscription, a double charge, or fraud.
+    [Anomalies](guide/anomalies.md)
 
 -   **Shows where the money goes**
 

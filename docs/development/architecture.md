@@ -64,7 +64,7 @@ version: **9**.
 | `sheet_tabs`, `sheet_entries`, `sheet_problems` | The synced spending log: tabs, rows (with `day_known` for Monthly rows), problems (with a content fingerprint) |
 | `sheet_syncs` | Sync history (source, time, success, summary) |
 | `sheet_reviews` | Decisions on spending-log problems |
-| `recon_reviews` | Decisions on reconciliation findings |
+| `recon_reviews` | Decisions on charges you didn't log (flagged, left out), shown on Anomalies |
 | `merchant_categories` | Categories you assigned to merchants |
 | `txn_categories` | Categories you assigned to single transactions (account + row hash) |
 | `category_merges` | Your label decisions: merged into another category, or kept separate (keyed by normalized label) |

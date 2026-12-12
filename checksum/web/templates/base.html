@@ -14,7 +14,7 @@
     <span class="wm">Check<span>sum</span></span></a>
   <nav aria-label="Main">
     {% set here = request.endpoint or "" %}
-    {% for ep, label in (("overview", "Overview"), ("cashflow", "Cash flow"), ("trends", "Trends"), ("insights_page", "Insights"), ("categories_page", "Categories"), ("reconcile_page", "Reconcile"), ("review", "Transactions"), ("log_page", "Spending log"), ("accounts", "Accounts"), ("import_folder_page", "Import")) %}
+    {% for ep, label in (("overview", "Overview"), ("cashflow", "Cash flow"), ("trends", "Trends"), ("insights_page", "Insights"), ("categories_page", "Categories"), ("reconcile_page", "Anomalies"), ("review", "Transactions"), ("log_page", "Spending log"), ("accounts", "Accounts"), ("import_folder_page", "Import")) %}
     <a href="{{ url_for(ep) }}"{% if here == ep or (ep == "log_page" and (here.startswith("sheet") or here.startswith("log"))) or (ep == "accounts" and here in ("account_detail", "statement_detail")) or (ep == "import_folder_page" and here.startswith("import")) %} aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>

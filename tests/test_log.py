@@ -45,9 +45,9 @@ class TestStore(LogBase):
         self.assertEqual([s.key.split("|")[0] for s in sheet], ["log", "log"])
         html = self.get("/log", month="2026-10")[1]
         self.assertIn('<span class="pill ok">matched</span> <span class="muted small">Visa, 2026-10-05</span>', html)
-        self.assertIn("not in any statement", html)
+        self.assertIn('<span class="pill low">no statement charge</span>', html)
         rec = self.get("/reconcile", month="2026-10")[1]
-        self.assertIn("Checksum entry</a>", rec)  # log rows are labelled as such on Reconcile
+        self.assertIn('#add">Cash lunch</a>', rec)  # log rows link to their entry
 
 
 class TestGuardrails(LogBase):
@@ -174,7 +174,7 @@ class TestAddToLog(PagesBase):
         self.post("/sheet/sync")
         html = self.get("/reconcile", month="2026-10")[1]
         self.assertIn("vendor=Mystery+Shop", html)
-        self.assertIn("Add to log</a>", html)
+        self.assertIn("Edit before adding</a>", html)
         form = self.get("/log", month="2026-10", date="2026-10-09", amount="30.00", direction="out", vendor="Mystery Shop")[1]
         self.assertIn('value="Mystery Shop"', form)
         self.assertIn('value="2026-10-09"', form)

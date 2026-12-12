@@ -128,7 +128,13 @@ class TestOverview(IssuesBase):
         self.sync()
         html = self.home()
         self.assertNotIn("Getting started", html)
-        self.assertIn("2 spending-log row(s) to review.", html)
+        # March's 2 problem rows: statements already cover March, so they decide and the Overview stays quiet
+        self.assertNotIn("spending-log row(s) to review", html)
+        with Store(self.db) as st:
+            self.assertEqual(st.issue_counts()["open"], 2)  # still listed on the spending log's Issues page
+        self.write(MARCH, name="Jun 2026")  # a month the statements don't reach yet: the sheet still matters
+        self.sync()
+        self.assertIn("2 spending-log row(s) to review.", self.home())
         self.assertIn("Example FCU Checking 0004: no statement covers 2026-03-31 to 2026-05-01", html)
         self.assertIn("No statements imported for Chase Card yet.", html)
         self.assertIn("$2,809.75", html)  # checking's latest closing balance

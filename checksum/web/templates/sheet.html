@@ -9,8 +9,8 @@
 
 {% if no_log %}
   <div class="banner info" role="status"><strong>No spending log set up.</strong> It's optional: statements, cash flow,
-    trends and insights all work without one. A spending log adds <a href="{{ url_for('reconcile_page') }}">Reconcile</a>
-    (what you logged vs. what the bank shows) and categories for your spending. To add one, run
+    trends and insights all work without one. A spending log adds <a href="{{ url_for('reconcile_page') }}">Anomalies</a>
+    (charges in your statements you never logged) and categories for your spending. To add one, run
     <code>python -m checksum sheet init</code> and point <code>config.toml</code> at a CSV folder or Google Drive folder.</div>
 {% elif config_error %}
   <div class="banner warn" role="status"><strong>&#9888; Not configured.</strong> {{ config_error }}

@@ -12,16 +12,17 @@ The Overview is the home page. It answers one question: **what needs my attentio
 | accounts | Accounts you have, including ones with no statements yet |
 | statements imported | Statements stored (each one balanced when imported) |
 | spending-log entries | Rows read from the spending log across all synced months |
-| to review | Open reconciliation differences plus spending-log rows to review; turns green at zero |
+| to review | Charges you didn't log plus spending-log rows to review; turns green at zero |
 
 ## Needs attention
 
 Each item links to the page where you resolve it:
 
-- **Reconciliation differences** per month, still to review on [Reconcile](reconcile.md). Rows waiting for a month's
-  statements aren't differences and don't count ([months in progress](reconcile.md#in-progress)).
+- **Charges you didn't log** per month, to look at on [Anomalies](anomalies.md). Amount differences and entries with
+  no charge aren't counted: they're for reference only.
 - **Spending-log rows to review**: rows the sync couldn't read or that look suspicious (see
-  [Issues](spending-log.md#issues)), and rows you marked as needing a fix in the sheet.
+  [Issues](spending-log.md#issues)), and rows you marked as needing a fix in the sheet. Only for months your statements
+  don't fully cover yet: after that the statements decide, so older rows stay on the Issues page without counting here.
 - **Missing statements**: a gap between two consecutive statements of an account ("no statement covers ... ; one may be
   missing"), or a closing balance that doesn't carry into the next statement's opening balance. A gap the balance
   carries across unchanged isn't flagged: nothing happened, and banks often skip the statement for such a month.

@@ -252,7 +252,11 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         return out
 
     @app.get("/reconcile")
+    @app.get("/anomalies")
     def reconcile_page():
+        """Anomalies: what a month's statements show that your log doesn't explain. The matching underneath carries
+        your categories, vendor names and notes onto the real charges; here only charges you never logged need a
+        look. Amount differences and entries with no charge are listed for reference, never as things to fix."""
         results, decisions, rules_error = run_reconcile()
         months = sorted(results, reverse=True)
         try:
@@ -262,31 +266,27 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             no_log = True
         except ConfigError:
             no_log = False
-        # Months with statements but no spending-log tab: not reconciled, and that's fine (not tracked).
+        # Months with statements but no spending log: not checked, and that's fine (not tracked).
         untracked = month_ranges([m for m in store().months() if m not in results]) if not no_log else []
         month = request.args.get("month") or (months[0] if months else "")
         if months and month not in results:
-            abort(404, "No synced spending-log tab for that month.")
-        status = request.args.get("status", "open")
-        if status not in ISSUE_STATUSES + ("all",):
-            abort(400, "Unknown status.")
+            abort(404, "No spending log for that month.")
         r = results.get(month)
-        counts = {s: 0 for s in ISSUE_STATUSES}
-        shown = []
-        fixed = []
+        unlogged, flagged, left_out, differs, no_charge = [], [], [], [], []
         if r is not None:
             for f in r.findings:
-                d = decisions.get(f.fingerprint)
-                st_ = d["decision"] if d else "open"
-                counts[st_] += 1
-                if status in ("all", st_):
-                    shown.append((f, d))
-            current = {f.fingerprint for f in r.findings}
-            fixed = [d for d in decisions.values() if d["month"] == month and d["decision"] == "confirmed"
-                     and d["fingerprint"] not in current]
-        return render_template("reconcile.html", vendor_of=lambda d: analytics.title(analytics.merchant_key(d)), months=months, month=month, r=r, status=status, counts=counts,
-                               covered_until=store().statements_cover_until(), no_log=no_log, untracked=untracked,
-                               shown=shown, fixed=fixed, rules_error=rules_error)
+                if f.kind == "bank_only":
+                    d = decisions.get(f.fingerprint)
+                    (unlogged if not d else flagged if d["decision"] == "confirmed" else left_out).append((f, d))
+                elif f.kind == "sheet_only":
+                    no_charge.append(f.sheet)
+            differs = [m for m in r.matches if m.kind == "amount_differs"]
+        return render_template("reconcile.html", months=months, month=month, r=r, no_log=no_log, untracked=untracked,
+                               vendor_of=lambda d: analytics.title(analytics.merchant_key(d)),
+                               covered_until=store().statements_cover_until(), rules_error=rules_error,
+                               unlogged=unlogged, flagged=flagged, left_out=left_out, differs=differs,
+                               differs_total=sum(m.difference_cents for m in differs), no_charge=no_charge,
+                               fixed_msg=request.args.get("fixed"))
 
     @app.post("/reconcile/decide")
     def reconcile_decide():
@@ -304,8 +304,30 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             store().decide_finding(fp, decision, month, finding.summary if finding else "", note)
         except StoreError as e:
             return error_page(str(e), 400)
-        back = f.get("status") if f.get("status") in ISSUE_STATUSES + ("all",) else "open"
-        return redirect(url_for("reconcile_page", month=month, status=back) + f"#{f.get('next', '')}")
+        return redirect(url_for("reconcile_page", month=month) + f"#{f.get('next', '')}")
+
+    def reconcile_back(month: str, msg: str, anchor: str = ""):
+        return redirect(url_for("reconcile_page", month=month, fixed=msg) + (f"#{anchor}" if anchor else ""))
+
+    @app.post("/reconcile/add-to-log")
+    def reconcile_add_to_log():
+        """Add the checked statement charges that were never logged as Checksum entries: the date and amount from the
+        statement, the vendor's known spelling, and the category guessed like an empty one on the Spending log."""
+        month = request.form.get("month", "")
+        results, _, _ = run_reconcile()
+        wanted = set(request.form.getlist("fp"))
+        found = [x for x in (results.get(month).findings if month in results else [])
+                 if x.kind == "bank_only" and x.fingerprint in wanted]
+        st, a = store(), analysis()
+        for x in found:
+            b = x.bank[0]
+            vendor = check_vendor(a, analytics.title(analytics.merchant_key(b.description)))[0]
+            cat = guess_category(a, vendor)[0]
+            st.add_log_entry(b.posted, b.amount_cents, vendor, cat)
+        if found:
+            export_in_background()
+        n = len(found)
+        return reconcile_back(month, f"Added {n} charge{'s' if n != 1 else ''} to your log" if n else "Nothing checked")
 
     # ---- analytics: cash flow, trends, insights ----
 
@@ -313,7 +335,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         try:
             rules = rules_loader()
         except ConfigError:
-            rules = None  # the Reconcile page reports the config error
+            rules = None  # the Anomalies page reports the config error
         return store().analysis(rules)
 
     def month_name(m: str) -> str:
@@ -837,17 +859,18 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 except SourceError:
                     pass  # recorded by sync_sheet; reported below as a failed sync
         accounts, stats = st.accounts(), st.account_stats()
-        tabs, last, counts = st.sheet_tabs(), st.last_sync(), st.issue_counts()
+        # Spreadsheet-row problems only matter until a month's statements are in: after that the statements decide.
+        tabs, last, counts = st.sheet_tabs(), st.last_sync(), st.issue_counts(after=st.statements_cover_until())
 
         attention = []  # (level, text, link, link text): what's waiting on you, most important first
         results, decisions, _ = run_reconcile()
         recon_open = 0
         for month in sorted(results, reverse=True):
-            n = sum(f.fingerprint not in decisions for f in results[month].findings)
+            n = sum(f.kind == "bank_only" and f.fingerprint not in decisions for f in results[month].findings)
             recon_open += n
             if n:
-                attention.append(("warn", f"{month}: {n} difference(s) between the spending log and your statements to review.",
-                                  url_for("reconcile_page", month=month), "Reconcile"))
+                attention.append(("warn", f"{month}: {n} charge{'s' if n != 1 else ''} in your statements you didn't log.",
+                                  url_for("reconcile_page", month=month), "Anomalies"))
         if counts["open"]:
             attention.append(("warn", f"{counts['open']} spending-log row(s) to review.", url_for("sheet_issues"), "Review"))
         if st.analysis_ready():
@@ -1308,14 +1331,14 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             return out
         for m in r.matches:
             b = m.bank[0]
-            if m.kind == "amount_differs":
-                out[m.sheet.key] = dict(kind="differs", text=f"{b.account}, {b.posted}: {charts.money(b.amount_cents)}",
-                                        diff=sum(x.amount_cents for x in m.bank) - m.sheet.amount_cents)
+            if m.kind == "amount_differs":  # still a match: the statement's amount is what counts
+                out[m.sheet.key] = dict(kind="matched", text=f"{b.account}, {b.posted}, charged "
+                                        f"{charts.money(sum(x.amount_cents for x in m.bank))}")
             else:
                 out[m.sheet.key] = dict(kind="matched", text=f"{b.account}, {b.posted}" + (f" (+{len(m.bank) - 1} more)" if len(m.bank) > 1 else ""))
         for f in r.findings:
             if f.kind == "sheet_only":
-                out[f.sheet.key] = dict(kind="missing", text="not in any statement")
+                out[f.sheet.key] = dict(kind="missing", text="no statement charge")
         for w in r.waiting:
             out[w.key] = dict(kind="waiting", text="waiting for statements")
         return out
