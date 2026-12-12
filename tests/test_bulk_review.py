@@ -102,6 +102,7 @@ class TestCli(CliCase):
         code, out, _ = self.cli("reset", stdin="no\n")
         self.assertEqual(code, 1)
         self.assertIn("6 account(s), 6 statement(s)", out)
+        self.assertNotIn("can't be rebuilt", out)  # nothing typed in Checksum
         self.assertIn("Cancelled", out)
         self.assertEqual(self.cli("reset")[0], 2)  # not a terminal and no --yes
         code, out, _ = self.cli("reset", stdin="reset\n")

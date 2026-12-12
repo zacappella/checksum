@@ -236,13 +236,15 @@ def cmd_reset(a) -> int:
     if not path.exists():
         print(f"Nothing to reset: {path} does not exist.")
         return 0
+    from . import backup as bk
+
     with _store() as st:
-        c = lambda sql: st.conn.execute(sql).fetchone()[0]
-        summary = (f"{c('SELECT COUNT(*) FROM accounts')} account(s), {c('SELECT COUNT(*) FROM statements')} statement(s), "
-                   f"{c('SELECT COUNT(*) FROM bank_txns')} transaction(s), {c('SELECT COUNT(*) FROM sheet_entries')} "
-                   "spending-log entries")
+        counts = bk._manifest(st.conn)["counts"]
+    summary = f"{counts.get('accounts', 0)} account(s), " + bk.describe(counts)
     print(f"This permanently deletes {path}\n  ({summary}).\nYour config.toml is kept. "
-          "Statement PDFs and the spreadsheet are untouched; re-import and re-sync to rebuild.")
+          "Statement PDFs and the spreadsheet are untouched; re-import and re-sync to rebuild those."
+          + (" Entries and bills typed in Checksum can't be rebuilt: only a backup has them."
+             if counts.get("log_entries") or counts.get("bills") else ""))
     if not a.yes:
         if not sys.stdin.isatty():
             print("ERROR: not a terminal; pass --yes to confirm.", file=sys.stderr)
@@ -301,8 +303,7 @@ def cmd_backup(a) -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
     m = st["local"]["manifest"]["counts"]
-    print(f"Backed up {m.get('statements', 0)} statement(s), {m.get('bank_txns', 0)} transaction(s), "
-          f"{m.get('sheet_entries', 0)} spending-log entries to {home / 'backups' / st['local']['file']}")
+    print(f"Backed up {bk.describe(m)} to {home / 'backups' / st['local']['file']}")
     off = st.get("offsite", {})
     if offsite and off.get("error"):
         print(f"ERROR: off-laptop copy failed: {off['error']}", file=sys.stderr)
@@ -335,8 +336,7 @@ def cmd_restore(a) -> int:
     ready.parent.rmdir()
     c = manifest.get("counts", {})
     print(f"Backup made {manifest.get('created')}, schema v{manifest.get('schema')}: {c.get('accounts', 0)} account(s), "
-          f"{c.get('statements', 0)} statement(s), {c.get('bank_txns', 0)} transaction(s), "
-          f"{c.get('sheet_entries', 0)} spending-log entries.")
+          f"{bk.describe(c)}.")
     print(f"This replaces {db_path()}; the current database is kept next to it. Stop `checksum serve` first.")
     if not a.yes:
         if not sys.stdin.isatty():

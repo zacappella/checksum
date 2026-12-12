@@ -90,9 +90,22 @@ def _manifest(conn: sqlite3.Connection) -> dict:
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     return dict(created=_now().isoformat(timespec="seconds"),
                 schema=conn.execute("PRAGMA user_version").fetchone()[0],
-                counts={t: count(t) for t in ("accounts", "statements", "bank_txns", "sheet_entries", "merchant_categories",
-                                              "txn_categories", "category_merges", "recon_reviews", "sheet_reviews")
+                counts={t: count(t) for t in ("accounts", "statements", "bank_txns", "log_entries", "bills", "sheet_entries",
+                                              "merchant_categories", "txn_categories", "category_merges", "vendor_merges",
+                                              "recon_reviews", "sheet_reviews")
                         if t in tables})
+
+
+def describe(counts: dict) -> str:
+    """What a database holds, in words: "107 statement(s), 1882 transaction(s), 43 Checksum log entries, 13 bill(s),
+    655 spreadsheet rows". Parts a backup from before they existed doesn't have are left out."""
+    parts = [f"{counts.get('statements', 0)} statement(s)", f"{counts.get('bank_txns', 0)} transaction(s)"]
+    if "log_entries" in counts:
+        parts.append(f"{counts['log_entries']} Checksum log entr{'y' if counts['log_entries'] == 1 else 'ies'}")
+    if "bills" in counts:
+        parts.append(f"{counts['bills']} bill(s)")
+    parts.append(f"{counts.get('sheet_entries', 0)} spreadsheet row(s)")
+    return ", ".join(parts)
 
 
 def verify(db_file: Path) -> dict:

@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -137,15 +137,20 @@ class TestCli(unittest.TestCase):
                 mock.patch.object(bk, "get_passphrase", return_value=None):
             with Store(Path(t) / "checksum.db") as st:
                 st.create_account("Joint checking", "Test Bank", "bank", "joint")
+                st.add_log_entry(date(2026, 10, 5), -450, "Corner Cafe", "Coffee")
+                st.add_bill("Gym", "Fitness", -4000, None, "2026-10")
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(main(["backup"]), 0)
                 self.assertEqual(main(["backup", "--status"]), 0)
+            self.assertIn("0 transaction(s), 1 Checksum log entry, 1 bill(s), 0 spreadsheet row(s)", out.getvalue())
             self.assertIn("No off-laptop copy", out.getvalue())
             self.assertIn("not set up", out.getvalue())
             copy = next((Path(t) / "backups").glob("checksum-*.db"))
-            with contextlib.redirect_stdout(io.StringIO()):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
                 self.assertEqual(main(["restore", str(copy), "--yes"]), 0)
+            self.assertIn("1 Checksum log entry, 1 bill(s)", out.getvalue())
             self.assertTrue(list(Path(t).glob("checksum.db.before-restore-*")))
 
 

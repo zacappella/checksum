@@ -88,7 +88,7 @@ Possible later work, only when there's a reason:
 For the user (in the app, not code):
 - [ ] Categories page: review the suggested label merges and one-offs.
 - [ ] Cash flow (Year, Money in → Refund): give large one-off deposits their real category, or *Not spending* if it was a transfer.
-- [ ] **Restore rehearsal** (reminder, added 2026-12-12): try a restore from the Google Drive backup so the steps are familiar before they're needed. Safe version: decrypt the newest `.ckb` into a temporary folder and check it without replacing anything (`checksum restore` shows what's in a backup before asking to type "restore"; answer no). Off-laptop backups were set up and verified 2026-12-12.
+- [x] **Restore rehearsal** (done 2026-12-12: the newest Google Drive backup restored into a throwaway CHECKSUM_HOME and opened on port 8766; real data untouched): try a restore from the Google Drive backup so the steps are familiar before they're needed. Safe version: decrypt the newest `.ckb` into a temporary folder and check it without replacing anything (`checksum restore` shows what's in a backup before asking to type "restore"; answer no). Off-laptop backups were set up and verified 2026-12-12.
 
 ### Reconciler design (agreed and built 2026-11-23)
 - Per spending-log month: match each sheet row to one bank/card transaction across all imported accounts (pooled: the sheet has no account column). Same sign, exact amount; date window: bank date from 2 days before to 6 days after the sheet date; `Monthly` rows match anywhere in the month (+/- 5 days). Optimal, not first-come: within an amount, assign in date order.
