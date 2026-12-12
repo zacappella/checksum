@@ -39,6 +39,11 @@ spending_sign = "positive"
 # Rows in these categories are money coming IN (only matters when spending_sign = "positive").
 income_categories = ["Income", "Paycheck"]
 
+# Copy the spending log you keep in Checksum into your Google Sheets (source = "google" with a folder only): a tab
+# named "Checksum" in each month's Sheet, rewritten after every change and never read back. Needs the folder shared
+# with the service account as an Editor; Checksum doesn't create the month's Sheet, only its own tab in it.
+# write_log = true
+
 # Only needed when your header names aren't the usual ones (Date/Day, Amount, Vendor/Merchant, Category, Notes).
 # [sheet.columns]
 # date = "Day"
@@ -95,6 +100,7 @@ class SheetConfig:
     columns: dict = field(default_factory=dict)
     spending_sign: str = "positive"
     income_categories: tuple[str, ...] = ()
+    write_log: bool = False  # copy the spending log kept in Checksum into a "Checksum" tab of each month's Google Sheet
 
 
 def extract_spreadsheet_id(value: str) -> str:
@@ -121,7 +127,7 @@ def _path(value, key: str) -> Path:
 
 def parse_sheet_config(data: dict) -> SheetConfig:
     unknown = set(data) - {"source", "spreadsheet_id", "folder", "credentials_file", "csv_dir", "default_year", "columns",
-                           "spending_sign", "income_categories"}
+                           "spending_sign", "income_categories", "write_log"}
     if unknown:
         raise ConfigError(f"Unknown [sheet] setting(s): {', '.join(sorted(unknown))}.")
     source = data.get("source", "csv")
@@ -139,7 +145,11 @@ def parse_sheet_config(data: dict) -> SheetConfig:
     income = data.get("income_categories", [])
     if not isinstance(income, list) or not all(isinstance(c, str) for c in income):
         raise ConfigError("[sheet] income_categories must be a list of strings.")
-    cfg = dict(source=source, default_year=year, columns=cols, spending_sign=sign, income_categories=tuple(income))
+    write_log = data.get("write_log", False)
+    if not isinstance(write_log, bool):
+        raise ConfigError("[sheet] write_log must be true or false.")
+    cfg = dict(source=source, default_year=year, columns=cols, spending_sign=sign, income_categories=tuple(income),
+               write_log=write_log)
     if source == "google":
         if ("spreadsheet_id" in data) == ("folder" in data) or "credentials_file" not in data:
             raise ConfigError('[sheet] source = "google" needs credentials_file and either spreadsheet_id (one '

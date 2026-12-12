@@ -199,6 +199,23 @@
 {% endfor %}
 {% endif %}
 
+{% if export_on %}
+<section id="copy" class="copy-status">
+<form class="inline-note" method="post" action="{{ url_for('log_export_now') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+  <span class="{{ 'bad' if export_status and export_status.error else 'muted' }}">
+  {%- if not export_status %}Copied to Google Sheets after each change: a <strong>Checksum</strong> tab in each month's Sheet.
+  {%- elif export_status.error %}Copying to Google Sheets failed: {{ export_status.error }}
+  {%- else %}Copied to Google Sheets {{ export_status.when.replace("T", " ")[:16] }}{% if export_status.written %}
+    ({{ export_status.written | join(", ") }}, tab <strong>Checksum</strong>){% endif %}.{% endif %}
+  {%- if export_status and export_status.missing %} No Google Sheet yet for {% for ym in export_status.missing %}{{ month_label(ym) }}{{ ", " if not loop.last }}{% endfor %}:
+    create it in its year folder and the next change copies there.{% endif %}
+  {%- if export_status and export_status.excel %} {{ export_status.excel | join(", ") }} {{ "is an Excel file" if export_status.excel | length == 1 else "are Excel files" }}
+    (File &rarr; Save as Google Sheets to copy there).{% endif %}</span>
+  <button type="submit" class="link-button">Copy now</button>
+</form>
+</section>
+{% endif %}
 <p class="muted"><a href="{{ url_for('sheet') }}">Google Sheets sync</a>: your spreadsheet stays a backup way to log when you
    can't reach Checksum. Its earlier months keep counting as they are.</p>
 {% endblock %}

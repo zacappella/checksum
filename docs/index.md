@@ -49,7 +49,7 @@ The statements are the truth
 
 Local only
 :   The app listens on `127.0.0.1` only. Your data lives in a private folder on your computer, outside the code. The
-    only network traffic is the spending-log sync you set up (read-only).
+    only network traffic is the spending-log sync you set up (read-only, unless you turn on copying your log to it).
 
 No JavaScript, nothing external
 :   Every page is plain HTML rendered by the app; charts are drawn as SVG on the server. No scripts, web fonts or

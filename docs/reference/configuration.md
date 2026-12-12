@@ -22,6 +22,7 @@ Where the spending log comes from and how to read it. The whole section is optio
 | `default_year` | e.g. `2026` | Year for tabs named only by month, when no year folder says otherwise |
 | `spending_sign` | `"positive"` (default) or `"negative"` | How you type spending: `12.50` or `-12.50` |
 | `income_categories` | list of names | Categories that are money in, when spending and income share one amount column |
+| `write_log` | `true` / `false` | Copy the log kept in Checksum into a *Checksum* tab of each month's Google Sheet ([details](../guide/spending-log.md#copy)); needs the folder shared as Editor |
 
 ### `[sheet.columns]` { #sheetcolumns }
 

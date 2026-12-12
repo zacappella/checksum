@@ -25,7 +25,9 @@ this computer are encrypted (AES-256-GCM, scrypt-derived key) before they leave 
 
 - The web app listens on **127.0.0.1** only.
 - The only outbound traffic is the spending-log sync from Google, which you set up, using **read-only** scopes
-  (`spreadsheets.readonly`, `drive.readonly`) and only reaching files shared with the service account.
+  (`spreadsheets.readonly`, `drive.readonly`) and only reaching files shared with the service account. If you turn on
+  [copying the log to Google Sheets](../guide/spending-log.md#copy) (`write_log`), Checksum also uses the `spreadsheets`
+  scope to write one tab, named *Checksum*, in your month Sheets; nothing else is written.
 - No analytics, telemetry, fonts, scripts or libraries are fetched from anywhere.
 
 ## The web app

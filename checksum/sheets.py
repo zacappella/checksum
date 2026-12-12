@@ -381,6 +381,8 @@ def sync_sheet(source: SheetSource, store: Store, cfg: SheetConfig, *, force: bo
         tabs = source.list_tabs()
         month_tabs: dict[str, tuple[int, int]] = {}
         for t in tabs:
+            if t == "Checksum" or t.endswith(" - Checksum"):  # Checksum's own copy of its log (log_export): never read
+                continue
             ym = parse_tab_name(t, source.year_hint(t) or cfg.default_year)
             if ym:
                 month_tabs[t] = ym

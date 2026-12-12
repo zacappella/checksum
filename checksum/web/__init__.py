@@ -33,6 +33,7 @@ from flask import Flask, Response, abort, g, redirect, render_template, request,
 
 from .. import analytics
 from ..bulk import import_folder
+from .. import log_export
 from ..config import ConfigError, NoSpendingLog, load_reconcile_rules, load_sheet_config, load_statements_folder
 from ..institutions import ALL_CONFIGS, LOAD_ERRORS
 from ..models import ParsedStatement
@@ -71,11 +72,12 @@ class Upload:
 def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, source_factory=build_source,
                config_loader=load_sheet_config, secret_key: bytes | None = None,
                folder_default=load_statements_folder, rules_loader=load_reconcile_rules,
-               backups: bool = False) -> Flask:
+               backups: bool = False, export_session=None) -> Flask:
     """backups: back the database up automatically (at most daily, in the background) and report backup health on
     the Overview. `serve` turns it on; tests leave it off."""
     app = Flask(__name__)
     backup_lock = threading.Lock()
+    export_lock, export_again = threading.Lock(), threading.Event()
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
     app.config.update(
@@ -109,6 +111,38 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             finally:
                 backup_lock.release()
         threading.Thread(target=work, daemon=True, name="checksum-backup").start()
+
+    def export_in_background() -> None:
+        """Copy the spending log to Google Sheets ([sheet] write_log) after a change; a change made while a copy is
+        running gets one more copy afterwards."""
+        try:
+            cfg = config_loader()
+        except (ConfigError, NoSpendingLog):
+            return
+        if not getattr(cfg, "write_log", False):
+            return
+        export_again.set()
+        if not export_lock.acquire(blocking=False):
+            return
+        def work():
+            from ..log_export import export
+            try:
+                while export_again.is_set():
+                    export_again.clear()
+                    with Store(db_path or default_db_path()) as st:
+                        export(st, cfg, export_session)
+            except Exception as e:  # shown on the Spending log page; the app keeps working
+                print(f"Copying the spending log failed: {e}", file=sys.stderr)
+            finally:
+                export_lock.release()
+        threading.Thread(target=work, daemon=True, name="checksum-log-export").start()
+
+    @app.after_request
+    def export_after_log_change(resp):
+        if (request.method == "POST" and resp.status_code == 302
+                and request.endpoint in ("log_add", "log_edit", "log_bills", "log_delete", "log_bring_in", "log_link")):
+            export_in_background()
+        return resp
 
     def ago(iso: str | None) -> str:
         if not iso:
@@ -1261,6 +1295,12 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 return e
         return None
 
+    def export_enabled() -> bool:
+        try:
+            return bool(getattr(config_loader(), "write_log", False))
+        except (ConfigError, NoSpendingLog):
+            return False
+
     def bill_date(b: dict, month: str) -> tuple[date, bool]:
         """The date a bill is logged on in a month (its day, or the month's last day if shorter), and whether the day
         is known."""
@@ -1401,6 +1441,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                editing=st.log_entry(edit_id) if edit_id else None,
                                bills=bills_for(month), bill_suggestions=bill_suggestions(month), not_bills=not_bills(),
                                bills_hidden=st.setting("bills_hidden") == "1", bill_state=bill_state,
+                               export_on=export_enabled(), export_status=log_export.last_status(st),
+                               month_label=lambda ym: month_name(ym),
                                bill_names={b["id"]: b["vendor"] for b in st.bills()})
 
     def shifted(form: dict) -> bool:
@@ -1499,6 +1541,13 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         except StoreError as e:
             return redirect(url_for("log_page", month=month, saved=f"Not added: {e}") + "#bills")
         return redirect(url_for("log_page", month=month, saved=f"Added {f.get('vendor')} as a monthly bill") + "#bills")
+
+    @app.post("/log/export")
+    def log_export_now():
+        export_in_background()
+        month = request.form.get("month", "")
+        return redirect(url_for("log_page", month=month if re.fullmatch(r"\d{4}-\d{2}", month) else None,
+                                saved="Copying to Google Sheets…") + "#copy")
 
     @app.post("/log/bills/toggle")
     def log_bills_toggle():

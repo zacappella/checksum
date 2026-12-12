@@ -82,6 +82,23 @@ The spreadsheet's own sync page is *Google Sheets* (linked from *Spending log*):
 ![Google Sheets page](../assets/screenshots/google-sheets.png#only-light)
 ![Google Sheets page](../assets/screenshots/google-sheets-dark.png#only-dark)
 
+## Copying the log to Google Sheets { #copy }
+
+With a Google folder of monthly Sheets, Checksum can keep a copy of what you log in it in your spreadsheets: a tab named
+**Checksum** in each month's Sheet, laid out in your spreadsheet's columns (spending under *Cost*, money in under
+*Payment*, *Monthly* for entries without a day) with totals. It's rewritten in the background after every change, and
+the *Spending log* page says when it last copied (with **Copy now**). It's for reading your log anywhere, and a copy if
+Checksum isn't available.
+
+- **Your own tabs aren't touched.** Checksum writes only its *Checksum* tab, and never reads it back (the sync skips
+  it), so its rows aren't counted twice. To log on the go, add rows to your own tab as usual: they arrive in the inbox.
+- **Create each month's Sheet yourself**: a blank Google Sheet named for the month is enough. Its empty *Sheet1* is
+  removed once the *Checksum* tab is added (a *Sheet1* with anything in it is kept). Google doesn't let a service account
+  create files in a personal Drive, so a month without a Sheet is listed and copied once it exists. Excel files in
+  Drive can't be written; *File → Save as Google Sheets* converts one.
+- Turn it on with `write_log = true` under `[sheet]`, and share the folder with the service account as an **Editor**
+  instead of a Viewer. This is the only thing Checksum ever writes to Google.
+
 The rest of this page is about the spreadsheet.
 
 ## It's optional { #optional }
@@ -163,7 +180,8 @@ One-time setup:
     credentials_file = "~/.config/checksum/service-account.json"
     ```
 
-Checksum requests **read-only** scopes only. Error messages say what to fix (an API not enabled, the folder not shared,
+Checksum requests **read-only** scopes only, unless you turn on [copying the log to Google Sheets](#copy). Error
+messages say what to fix (an API not enabled, the folder not shared,
 a wrong ID); Google's own error details are never shown.
 
 **Folders and names.** Spreadsheets are found in the folder and up to three levels of sub-folders. The year comes from
