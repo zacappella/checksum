@@ -70,8 +70,12 @@ class Upload:
 
 def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, source_factory=build_source,
                config_loader=load_sheet_config, secret_key: bytes | None = None,
-               folder_default=load_statements_folder, rules_loader=load_reconcile_rules) -> Flask:
+               folder_default=load_statements_folder, rules_loader=load_reconcile_rules,
+               backups: bool = False) -> Flask:
+    """backups: back the database up automatically (at most daily, in the background) and report backup health on
+    the Overview. `serve` turns it on; tests leave it off."""
     app = Flask(__name__)
+    backup_lock = threading.Lock()
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
     app.config.update(
@@ -81,9 +85,40 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
     )
+    app.config["CHECKSUM_BACKUPS"] = backups
     app.jinja_env.filters["money"] = fmt_cents
     app.jinja_env.filters["pct"] = lambda n: f"{n:,}"
     app.jinja_env.filters["flow"] = lambda c: ("+" if c > 0 else "") + fmt_cents(c)
+
+    def backup_home() -> Path:
+        return Path(db_path or default_db_path()).parent
+
+    def backup_in_background() -> None:
+        """A daily backup, started by the first request after one is due; never blocks a page."""
+        from .. import backup as bk
+        from ..config import load_backup_offsite
+
+        home = backup_home()
+        if not bk.due(home) or not backup_lock.acquire(blocking=False):
+            return
+        def work():
+            try:
+                bk.run(Path(db_path or default_db_path()), home, load_backup_offsite())
+            except Exception as e:  # recorded for the Overview; the app keeps working
+                print(f"Backup failed: {e}", file=sys.stderr)
+            finally:
+                backup_lock.release()
+        threading.Thread(target=work, daemon=True, name="checksum-backup").start()
+
+    def ago(iso: str | None) -> str:
+        if not iso:
+            return "never"
+        secs = (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+        for unit, n in (("day", 86400), ("hour", 3600), ("minute", 60)):
+            if secs >= n:
+                k = int(secs // n)
+                return f"{k} {unit}{'s' if k != 1 else ''} ago"
+        return "just now"
 
     @app.before_request
     def guard():
@@ -109,6 +144,12 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         if request.method == "POST":
             if not hmac.compare_digest(request.form.get("csrf_token", ""), session["csrf"]):
                 abort(403, "Security check failed. Reload the page and try again.")
+
+
+    @app.before_request
+    def maybe_backup():
+        if app.config.get("CHECKSUM_BACKUPS"):
+            backup_in_background()
 
     @app.after_request
     def headers(resp):
@@ -758,6 +799,15 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             if labels:
                 attention.append(("info", f"{len(labels)} category label(s) that may be duplicates or one-offs.",
                                   url_for("categories_page") + "#review", "Categories"))
+        backup_state = None
+        if app.config.get("CHECKSUM_BACKUPS"):
+            from .. import backup as bk
+            from ..config import load_backup_offsite
+
+            offsite = load_backup_offsite()
+            for level, text in bk.health(backup_home(), offsite):
+                attention.append((level, text, url_for("overview") + "#backups", "Backups"))
+            backup_state = dict(bk.read_status(backup_home()), offsite_folder=str(offsite) if offsite else None)
         if counts["confirmed"]:
             attention.append(("warn", f"{counts['confirmed']} spending-log row(s) you marked as needing a fix in the sheet.",
                               url_for("sheet_issues", status="confirmed"), "See them"))
@@ -795,6 +845,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         tiles = dict(accounts=len(accounts), statements=sum(s["statements"] for s in stats.values()),
                      entries=sum(t["entries"] for t in tabs), review=recon_open + counts["open"])
         return render_template("overview.html", attention=attention, steps=steps, tiles=tiles, auto_synced=auto_synced,
+                               backup_state=backup_state, ago=ago,
                                setup_done=all(done for _, done, _ in steps), latest=st.latest_statements(),
                                month=months[0] if months else None, last=last, tabs=tabs, sheet_error=sheet_error,
                                no_log=no_log,
@@ -1256,7 +1307,7 @@ def run_server(port: int = 8765, open_browser: bool = False, reload: bool = Fals
 
     child = reload and is_running_from_reloader()
     token, secret = load_web_keys(new=new_token and not child)
-    app = create_app(token, secret_key=secret)
+    app = create_app(token, secret_key=secret, backups=True)
     if not child:  # print (and maybe open the browser) once, not on every reload
         url = f"http://127.0.0.1:{port}/?token={token}"
         print("Checksum is running locally (127.0.0.1 only; Ctrl+C to stop).\n"

@@ -4,7 +4,7 @@
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -e ".[dev,sheets,docs]"
+.venv/bin/pip install -e ".[dev,sheets,docs,backup]"
 ```
 
 Run the app with automatic reloads while you edit code, templates or styles:

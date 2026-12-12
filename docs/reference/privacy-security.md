@@ -11,11 +11,15 @@ Checksum handles bank data, so it's built to keep it on your computer and to mak
 | Web access token and session key | `web-keys.json` in the data folder |
 | Google service-account key | Wherever `credentials_file` points; refused inside a git repository |
 | Your bank configs | `checksum/institutions/local_*.py` (git-ignored) |
+| Backups on this computer | `backups/` in the data folder (private), with `status.json` |
+| Backups off this computer | The folder set as `[backup] offsite`, encrypted with your passphrase (kept in the OS keychain) |
 
 The data folder is created with permissions `0700` and its files `0600`. Uploaded PDFs are written to a private
 temporary folder only while analyzed, then deleted; statement PDFs are never copied into the database. Turn on full-disk
 encryption (FileVault on macOS; on Ubuntu and most Linux systems, the disk-encryption option offered when installing):
-the database holds transactions in plain text.
+the database holds transactions in plain text, and so do the backups kept on this computer. Backups written off
+this computer are encrypted (AES-256-GCM, scrypt-derived key) before they leave it; see
+[Backups and recovery](../guide/backups.md).
 
 ## Network
 

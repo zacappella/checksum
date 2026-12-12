@@ -24,6 +24,7 @@ nav = [
     { "Insights" = "guide/insights.md" },
     { "Categories" = "guide/categories.md" },
     { "Transactions and accounts" = "guide/transactions-accounts.md" },
+    { "Backups and recovery" = "guide/backups.md" },
   ] },
   { "Reference" = [
     { "Configuration (config.toml)" = "reference/configuration.md" },

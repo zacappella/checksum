@@ -84,6 +84,18 @@ once statements are imported.
 | `sheet tabs` | Show synced tabs and the last sync |
 | `sheet problems [TAB] [--errors-only] [--limit N]` | Show rows that couldn't be read or look suspicious |
 
+## Backups
+
+| Command | Meaning |
+|---|---|
+| `backup` | Back up now: a checked copy in the data folder, plus an encrypted copy off this computer if set up |
+| `backup --status` | When backups last ran, where they are, whether a passphrase is set |
+| `backup --offsite FOLDER` | Use this folder (e.g. in Google Drive) for encrypted off-computer copies |
+| `backup --set-passphrase` | Set the passphrase for encrypted copies (kept in the OS keychain) |
+| `restore FILE [--yes]` | Replace the database with a backup (`.db` or encrypted `.ckb`); the current one is kept aside |
+
+See [Backups and recovery](../guide/backups.md).
+
 ## `reset`
 
 Delete the database (accounts, statements, synced spreadsheet rows and review decisions) and start fresh. Asks you to

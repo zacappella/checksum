@@ -255,6 +255,105 @@ def cmd_reset(a) -> int:
     return 0
 
 
+def cmd_backup(a) -> int:
+    import getpass
+
+    from . import backup as bk
+    from .config import load_backup_offsite, set_backup_offsite
+    from .paths import data_dir
+
+    home = data_dir()
+    if a.set_passphrase:
+        print("This passphrase encrypts your off-laptop backups. Without it they can't be opened, so keep it in your\n"
+              "password manager too. It's stored in this computer's keychain for automatic backups.")
+        first = getpass.getpass("New passphrase: ")
+        if getpass.getpass("Again: ") != first:
+            print("ERROR: they don't match; nothing changed.", file=sys.stderr)
+            return 1
+        try:
+            bk.set_passphrase(first)
+        except bk.BackupError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        print("Saved to the keychain.")
+        return 0
+    if a.offsite:
+        folder = Path(a.offsite).expanduser()
+        if not folder.is_dir():
+            print(f"ERROR: {folder} isn't a folder (create it first, e.g. inside Google Drive's My Drive).", file=sys.stderr)
+            return 1
+        print(f"Off-laptop backups will go to {folder} (written to {set_backup_offsite(str(folder))}).")
+        return 0
+    offsite = load_backup_offsite()
+    if a.status:
+        st = bk.read_status(home)
+        loc, off = st.get("local", {}), st.get("offsite", {})
+        print(f"Local copies:      {home / 'backups'}  last: {loc.get('at', 'never')}  ({len(bk.backups_in(home / 'backups'))} kept)")
+        print(f"Off-laptop copies: {offsite or 'not set up (checksum backup --offsite FOLDER)'}"
+              + (f"  last: {off.get('at', 'never')}  ({len(bk.backups_in(offsite))} kept)" if offsite else ""))
+        print(f"Passphrase:        {'in the keychain' if bk.get_passphrase() else 'not set (checksum backup --set-passphrase)'}")
+        for level, text in bk.health(home, offsite):
+            print(f"{level.upper()}: {text}")
+        return 0
+    try:
+        st = bk.run(db_path(), home, offsite)
+    except bk.BackupError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    m = st["local"]["manifest"]["counts"]
+    print(f"Backed up {m.get('statements', 0)} statement(s), {m.get('bank_txns', 0)} transaction(s), "
+          f"{m.get('sheet_entries', 0)} spending-log entries to {home / 'backups' / st['local']['file']}")
+    off = st.get("offsite", {})
+    if offsite and off.get("error"):
+        print(f"ERROR: off-laptop copy failed: {off['error']}", file=sys.stderr)
+        return 1
+    if offsite:
+        print(f"Encrypted off-laptop copy: {offsite / off['file']} (checked by decrypting it)")
+    else:
+        print("No off-laptop copy: set one up with `checksum backup --offsite FOLDER`.")
+    return 0
+
+
+def cmd_restore(a) -> int:
+    import getpass
+
+    from . import backup as bk
+
+    src = Path(a.backup).expanduser()
+    if not src.is_file():
+        print(f"ERROR: {src} isn't a file.", file=sys.stderr)
+        return 2
+    pp = None
+    if src.suffix == ".ckb" and not bk.get_passphrase():
+        pp = getpass.getpass("Backup passphrase: ")
+    try:
+        manifest, ready = bk.open_backup(src, pp)
+    except bk.BackupError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    ready.unlink(missing_ok=True)
+    ready.parent.rmdir()
+    c = manifest.get("counts", {})
+    print(f"Backup made {manifest.get('created')}, schema v{manifest.get('schema')}: {c.get('accounts', 0)} account(s), "
+          f"{c.get('statements', 0)} statement(s), {c.get('bank_txns', 0)} transaction(s), "
+          f"{c.get('sheet_entries', 0)} spending-log entries.")
+    print(f"This replaces {db_path()}; the current database is kept next to it. Stop `checksum serve` first.")
+    if not a.yes:
+        if not sys.stdin.isatty():
+            print("ERROR: not a terminal; pass --yes to confirm.", file=sys.stderr)
+            return 2
+        if input('Type "restore" to confirm: ').strip() != "restore":
+            print("Cancelled; nothing changed.")
+            return 1
+    try:
+        _, aside = bk.restore(src, db_path(), pp)
+    except bk.BackupError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    print(f"Restored.{f' The previous database is at {aside}.' if aside else ''}")
+    return 0
+
+
 def cmd_sheet_init(a) -> int:
     try:
         path = write_template()
@@ -381,6 +480,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("reset", help="delete the local database (accounts, statements, synced sheet) and start fresh")
     p.add_argument("--yes", action="store_true", help="don't ask for confirmation")
     p.set_defaults(fn=cmd_reset)
+
+    p = sub.add_parser("backup", help="back up the database now (local copy, plus an encrypted off-laptop copy if set up)")
+    p.add_argument("--status", action="store_true", help="show when backups last ran and where they are")
+    p.add_argument("--set-passphrase", action="store_true", help="set the passphrase for encrypted off-laptop backups")
+    p.add_argument("--offsite", metavar="FOLDER", help="use this folder (e.g. in Google Drive) for off-laptop backups")
+    p.set_defaults(fn=cmd_backup)
+
+    p = sub.add_parser("restore", help="replace the database with a backup (a local .db or an encrypted .ckb)")
+    p.add_argument("backup")
+    p.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    p.set_defaults(fn=cmd_restore)
 
     p = sub.add_parser("import-folder", help="import every statement PDF in a folder into the matching accounts")
     p.add_argument("folder")

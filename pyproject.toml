@@ -14,6 +14,7 @@ dependencies = ["pdfplumber>=0.11", "flask>=3.0"]
 dev = ["reportlab>=4"]  # generates synthetic statement PDFs for tests
 docs = ["zensical>=0.1.3"]  # the documentation site (docs/, zensical.toml)
 sheets = ["google-auth>=2.0", "requests>=2.31", "openpyxl>=3.1"]  # Google Sheets/Drive (openpyxl: Excel files in Drive)
+backup = ["cryptography>=42", "keyring>=25"]  # encrypted off-laptop backups; the passphrase is kept in the OS keychain
 
 [tool.setuptools.packages.find]
 include = ["checksum*"]

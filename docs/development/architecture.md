@@ -39,6 +39,7 @@ flowchart TB
 | `config.py` | `config.toml` parsing and validation |
 | `reconcile.py` | Matching sheet rows to transactions; transfers and set-aside rules; findings with fingerprints |
 | `analytics.py` | Spending model, categories, monthly flows, recurring charges, insights |
+| `backup.py` | Consistent database copies, encryption (AES-256-GCM, scrypt), retention, restore, backup health |
 | `categories.py` | Category label normalization, merge suggestions, built-in description rules |
 | `web/__init__.py` | The Flask app: security guard, routes, theme, auto-sync, `serve` |
 | `web/charts.py` | Server-drawn SVG charts (bars, lines, sparklines, meters) |

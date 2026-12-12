@@ -1,6 +1,7 @@
 """config.toml (in the private data directory, never in the repo). Holds settings and *paths* to secrets, not secrets."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import tomllib
@@ -64,6 +65,12 @@ income_categories = ["Income", "Paycheck"]
 [statements]
 # Where you save statement PDFs: the default folder for "Import a folder" in the web UI.
 # folder = "~/Documents/Bank Statements/2026"
+
+[backup]
+# A folder off this laptop for password-encrypted backups, e.g. the "My Drive" folder Google Drive for desktop
+# keeps in sync. Set it with `checksum backup --offsite FOLDER`, and the passphrase with
+# `checksum backup --set-passphrase`. Local copies are always kept in the data folder's backups/.
+# offsite = "~/Library/CloudStorage/GoogleDrive-you@example.com/My Drive/Checksum backups"
 '''
 
 SHEET_ID_RE = re.compile(r"[A-Za-z0-9_-]{20,}")
@@ -222,6 +229,37 @@ def load_statements_folder(path: Path | None = None) -> Path | None:
         return None
     folder = (data.get("statements") or {}).get("folder") or (data.get("sheet") or {}).get("csv_dir")
     return Path(folder).expanduser() if isinstance(folder, str) and folder.strip() else None
+
+
+def load_backup_offsite(path: Path | None = None) -> Path | None:
+    """[backup] offsite: the folder for encrypted off-laptop backups, or None. Never raises."""
+    path = path or config_path()
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    folder = (data.get("backup") or {}).get("offsite")
+    return Path(folder).expanduser() if isinstance(folder, str) and folder.strip() else None
+
+
+def set_backup_offsite(folder: str, path: Path | None = None) -> Path:
+    """Write `offsite = "<folder>"` under [backup] in config.toml (creating the file or section if needed)."""
+    path = path or config_path()
+    ensure_private_dir(path.parent)
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    line = "offsite = " + json.dumps(folder)
+    if re.search(r"(?m)^\[backup\]\s*$", text):
+        section = re.compile(r"(?ms)(^\[backup\]\s*$)(.*?)(?=^\[|\Z)")
+        def put(m):
+            body = re.sub(r"(?m)^offsite\s*=.*$\n?", "", m.group(2))
+            return f"{m.group(1)}\n{line}\n{body.lstrip(chr(10))}"
+        text = section.sub(put, text, count=1)
+    else:
+        text = text.rstrip("\n") + ("\n\n" if text else "") + f"[backup]\n{line}\n"
+    tomllib.loads(text)  # never write a file that won't load
+    path.write_text(text, encoding="utf-8")
+    os.chmod(path, 0o600)
+    return path
 
 
 def write_template(path: Path | None = None) -> Path:

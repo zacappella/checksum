@@ -28,6 +28,7 @@ Optional extras:
 | Extra | Install | What it adds |
 |---|---|---|
 | `sheets` | `.venv/bin/pip install -e ".[sheets]"` | Reading the spending log from Google Drive (Google Sheets and Excel files) |
+| `backup` | `.venv/bin/pip install -e ".[backup]"` | Encrypted backups off this computer ([Backups and recovery](guide/backups.md)) |
 | `dev` | `.venv/bin/pip install -e ".[dev]"` | Generating synthetic statement PDFs for the tests |
 | `docs` | `.venv/bin/pip install -e ".[docs]"` | Building this documentation |
 

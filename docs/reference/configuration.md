@@ -80,6 +80,14 @@ it's fixed. See [Categories](../guide/categories.md) for the built-in rules and 
 |---|---|
 | `folder` | Where you save statement PDFs: the default folder on the Import page. Falls back to `csv_dir` |
 
+## `[backup]` { #backup }
+
+| Setting | Meaning |
+|---|---|
+| `offsite` | A folder off this computer for encrypted backups, e.g. inside Google Drive for desktop's *My Drive*. Set it with `checksum backup --offsite FOLDER`. Without it, backups are only kept in the data folder |
+
+See [Backups and recovery](../guide/backups.md).
+
 ## Example
 
 ```toml

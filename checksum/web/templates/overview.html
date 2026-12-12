@@ -79,4 +79,20 @@
 {% else %}
 <p class="muted">Set up but not synced yet. <a href="{{ url_for('sheet') }}">Sync it</a>.</p>
 {% endif %}
+
+{% if backup_state is not none %}
+<h2 id="backups">Backups</h2>
+{% set loc = backup_state.get("local", {}) %}{% set off = backup_state.get("offsite", {}) %}
+<table class="compact"><tbody>
+  <tr><td><strong>On this computer</strong></td><td>{{ ago(loc.get("at")) }}</td>
+    <td class="muted">{% if loc.get("manifest") %}{{ loc.manifest.counts.get("statements", 0) }} statements, {{ loc.manifest.counts.get("bank_txns", 0) }} transactions{% endif %}</td></tr>
+  <tr><td><strong>Off this computer</strong> <span class="muted small">(encrypted)</span></td>
+    <td>{% if not backup_state.offsite_folder %}not set up{% elif off.get("error") and (not off.get("at") or off.get("failed_at", "") > off.get("at", "")) %}<span class="out">failed</span>{% else %}{{ ago(off.get("at")) }}{% endif %}</td>
+    <td class="muted">{{ backup_state.offsite_folder or "" }}</td></tr>
+</tbody></table>
+<p class="muted">Checksum backs itself up while it's open, at most once a day: what you've typed in (categories, decisions,
+   buckets) exists nowhere else. {% if not backup_state.offsite_folder %}To keep an encrypted copy off this computer (for
+   example in Google Drive), run <code>checksum backup --offsite FOLDER</code> and <code>checksum backup --set-passphrase</code>.
+   {% endif %}<code>checksum backup</code> backs up now; <code>checksum restore FILE</code> brings one back.</p>
+{% endif %}
 {% endblock %}
