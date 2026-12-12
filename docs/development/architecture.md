@@ -39,6 +39,7 @@ flowchart TB
 | `config.py` | `config.toml` parsing and validation |
 | `reconcile.py` | Matching sheet rows to transactions; transfers and set-aside rules; findings with fingerprints |
 | `analytics.py` | Spending model, categories, monthly flows, recurring charges, insights |
+| `vendors.py` | Vendor-name merge suggestions (likely duplicates in the spending log), like category label review |
 | `log_export.py` | Copies the spending log kept in Checksum into a *Checksum* tab of each month's Google Sheet (the only Google write) |
 | `backup.py` | Consistent database copies, encryption (AES-256-GCM, scrypt), retention, restore, backup health |
 | `categories.py` | Category label normalization, merge suggestions, built-in description rules |

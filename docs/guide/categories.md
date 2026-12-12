@@ -61,6 +61,19 @@ since merging them changes nothing.
 
 The Overview's *Needs attention* list shows how many labels are waiting.
 
+## Vendors to review { #vendors }
+
+Vendor names drift the same way ("Corner Caffe", "Pet Haven" and "PetHaven"), which splits a place's history and makes
+the vendor box suggest several spellings. Below the labels, **Vendors to review** lists vendor names in your spending
+log that look like the same place: the same apart from punctuation or spaces, one starting the other ("Marla's" and
+"Marla's Deli"), or a likely misspelling. Each is suggested into the more-used name.
+
+**Merge** renames your Checksum entries and bills to the name in the box (which you can change), and reads spreadsheet
+rows under it (your spreadsheet isn't changed), so its history counts together and the vendor box suggests one name;
+typing the old name later stores the merged one. **Keep** leaves them apart and stops suggesting it. Decisions are
+listed under **Your vendor decisions** with **Undo**, which stops reading spreadsheet rows under the other name;
+Checksum entries already renamed keep the new name.
+
 ## Filling in the blanks
 
 Charges in months without a spending log, and charges the log missed, have no sheet row to take a category from. Built-in

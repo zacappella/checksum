@@ -32,6 +32,28 @@
 </div>
 {% endif %}
 
+{% if vendor_suggestions %}
+<h2 id="vendors">Vendors to review</h2>
+<p class="muted">Vendor names in your spending log that look like the same place. <strong>Merge</strong> renames your
+   Checksum entries and bills, and reads spreadsheet rows under the other name (your spreadsheet isn't changed), so the
+   vendor box suggests one name and its history counts together; <strong>Keep</strong> leaves them apart and stops
+   suggesting it.</p>
+<datalist id="vendor-choices">{% for v in vendor_choices %}<option value="{{ v }}">{% endfor %}</datalist>
+<div class="assign">
+{% for s in vendor_suggestions %}
+  <form class="assign-row merge-row" method="post" action="{{ url_for('vendor_merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="vendor" value="{{ s.vendor }}">
+    <span class="who">{{ s.vendor }} <span class="muted small">&middot; {{ s.count }} entr{{ "y" if s.count == 1 else "ies" }}
+      &middot; {{ s.why }} &middot; {{ s.target }} has {{ s.target_count }}</span></span>
+    <input name="target" list="vendor-choices" maxlength="80" value="{{ s.target }}" placeholder="Merge into&hellip;" aria-label="Merge {{ s.vendor }} into">
+    <span class="buttons"><button type="submit" name="action" value="merge">Merge</button>
+    <button type="submit" name="action" value="keep" class="secondary" formnovalidate>Keep</button></span>
+  </form>
+{% endfor %}
+</div>
+{% endif %}
+
 {% if merchant_merges %}
 <h2 id="merged">Merchants merged</h2>
 <p class="muted">Charges from one store now count as one merchant, whatever the card network prints after the name.
@@ -184,6 +206,19 @@
   <td><form method="post" action="{{ url_for('category_merge') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="label" value="{{ m.label }}">
+    <button type="submit" name="action" value="undo" class="secondary">Undo</button></form></td></tr>{% endfor %}</tbody></table>
+{% endif %}
+
+{% if vendor_merges %}
+<h2 id="vendor-decisions">Your vendor decisions</h2>
+<p class="muted small">Undo stops reading spreadsheet rows under the other name; Checksum entries already renamed keep the
+   new name.</p>
+<table class="compact"><tbody>{% for m in vendor_merges %}<tr>
+  <td><strong>{{ m.vendor }}</strong></td><td>{% if m.target %}merged into <strong>{{ m.target }}</strong>{% else %}kept separate{% endif %}</td>
+  <td class="muted nowrap">{{ m.set_at[:10] }}</td>
+  <td><form method="post" action="{{ url_for('vendor_merge') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="vendor" value="{{ m.vendor }}">
     <button type="submit" name="action" value="undo" class="secondary">Undo</button></form></td></tr>{% endfor %}</tbody></table>
 {% endif %}
 

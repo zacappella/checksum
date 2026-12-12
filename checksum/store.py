@@ -300,6 +300,18 @@ def _v12_bills(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append(_v12_bills)  # v12
 
+MIGRATIONS.append("""
+-- Your decisions on vendor names, like category_merges: merge a vendor (any spelling: keyed by its normalized form)
+-- into another, or keep it separate (target NULL), which also stops it being suggested. Checksum's own entries are
+-- renamed; spreadsheet rows are read under the merged name (the spreadsheet isn't changed).
+CREATE TABLE IF NOT EXISTS vendor_merges (
+  vendor_key TEXT PRIMARY KEY,
+  vendor TEXT NOT NULL,
+  target TEXT,
+  set_at TEXT NOT NULL
+);
+""")  # v13
+
 BUCKET_COLORS = ("blue", "amber", "teal", "violet", "rose", "green", "slate")
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -657,8 +669,9 @@ class Store:
         if not months and not self.conn.execute("SELECT 1 FROM log_entries LIMIT 1").fetchone():
             return [], [], []
         brought_in = self.brought_in_keys()  # counted through their Checksum copy
+        vendor = self.vendor_namer()
         sheet = [SheetRow(f"{r['tab']}|{r['row_hash']}", r["tab"], r["year"], r["month"], r["row_number"],
-                          date.fromisoformat(r["entry_date"]), bool(r["day_known"]), r["amount_cents"], r["vendor"],
+                          date.fromisoformat(r["entry_date"]), bool(r["day_known"]), r["amount_cents"], vendor(r["vendor"]),
                           r["category"])
                  for r in self.conn.execute("""SELECT e.*, t.year, t.month FROM sheet_entries e
                                                JOIN sheet_tabs t ON t.tab = e.tab ORDER BY e.tab, e.row_number""")
@@ -841,6 +854,64 @@ class Store:
         return [r for r in self.conn.execute("SELECT * FROM sheet_entries WHERE entry_date >= ? ORDER BY entry_date, tab, "
                                              "row_number", (started,))
                 if f"{r['tab']}|{r['row_hash']}" not in brought_in]
+
+    # ---- vendor names ----
+    def vendor_merges(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM vendor_merges ORDER BY vendor COLLATE NOCASE"))
+
+    def vendor_namer(self):
+        """A function: a vendor as typed -> the name it's counted under (your merges, followed through chains)."""
+        from .categories import label_key
+
+        merges = {r["vendor_key"]: r["target"] for r in self.conn.execute("SELECT * FROM vendor_merges")}
+
+        def name(vendor: str) -> str:
+            v, seen = vendor, set()
+            while True:
+                key = label_key(v)
+                target = merges.get(key)
+                if not target or key in seen:
+                    return v
+                seen.add(key)
+                v = target
+        return name
+
+    def set_vendor_merge(self, vendor: str, target: str | None, *, keep: bool = False) -> int:
+        """Merge vendor (every spelling of it) into target, keep it separate (keep=True), or undo either (target None,
+        keep False). Returns how many Checksum entries and bills were renamed."""
+        from .categories import label_key
+
+        vendor, target = (vendor or "").strip(), (target or "").strip() or None
+        key = label_key(vendor)
+        if not key:
+            raise StoreError("Which vendor?")
+        if target and label_key(target) == key:
+            raise StoreError("That's the same vendor.")
+        if target and len(target) > 80:
+            raise StoreError("Vendor names are at most 80 characters.")
+        with self.conn:
+            if target is None and not keep:
+                self.conn.execute("DELETE FROM vendor_merges WHERE vendor_key=?", (key,))
+                return 0
+            self.conn.execute("""INSERT INTO vendor_merges (vendor_key, vendor, target, set_at) VALUES (?,?,?,?)
+                                 ON CONFLICT (vendor_key) DO UPDATE SET vendor=excluded.vendor, target=excluded.target,
+                                 set_at=excluded.set_at""", (key, vendor, target, _now()))
+            if not target:
+                return 0
+            name, renamed = self.vendor_namer(), 0
+            for table in ("log_entries", "bills"):
+                for r in self.conn.execute(f"SELECT id, vendor FROM {table}").fetchall():
+                    if label_key(r["vendor"]) == key:
+                        self.conn.execute(f"UPDATE {table} SET vendor=? WHERE id=?", (name(r["vendor"]), r["id"]))
+                        renamed += 1
+            return renamed
+
+    def vendor_counts(self):
+        """Every vendor spelling you've typed (in Checksum and the spreadsheet) -> how many entries use it."""
+        from collections import Counter
+
+        return Counter(r[0].strip() for r in self.conn.execute(
+            "SELECT vendor FROM log_entries UNION ALL SELECT vendor FROM sheet_entries") if r[0] and r[0].strip())
 
     # ---- monthly bills ----
     def add_bill(self, vendor: str, category: str | None, amount_cents: int, day: int | None, started: str) -> int:

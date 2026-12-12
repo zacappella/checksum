@@ -579,7 +579,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                merchant_merges=store().merchant_merges(), title=analytics.title,
                                unc=unc[:25], unc_total=-sum(t.amount_cents for t in unc), unc_count=len(unc),
                                repeat_merchants=by_merchant, ruled=ruled, ruled_total=-sum(t.amount_cents for t in ruled),
-                               yours=yours, categories=category_choices(a), months=len(recent))
+                               yours=yours, categories=category_choices(a), months=len(recent),
+                               **vendor_review())
 
     @app.post("/categories/buckets")
     def category_buckets_save():
@@ -633,6 +634,34 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         except StoreError as e:
             return error_page(str(e), 400)
         return redirect(url_for("categories_page") + "#buckets")
+
+    def vendor_review() -> dict:
+        """Vendors to review (likely duplicates), your vendor decisions, and the names to merge into."""
+        from .. import vendors
+        from ..categories import label_key
+
+        st = store()
+        decisions = st.vendor_merges()
+        counts = st.vendor_counts()
+        found = vendors.suggestions(counts, st.vendor_namer(), {r["vendor_key"] for r in decisions})
+        name = st.vendor_namer()
+        choices = sorted({name(v) for v in counts}, key=str.lower)
+        return dict(vendor_suggestions=found, vendor_merges=decisions, vendor_choices=choices)
+
+    @app.post("/vendors/merge")
+    def vendor_merge():
+        f = request.form
+        action = f.get("action")
+        if action not in ("merge", "keep", "undo"):
+            abort(400, "Unknown action.")
+        try:
+            if action == "merge" and not (f.get("target") or "").strip():
+                raise StoreError("Choose the vendor to merge it into.")
+            store().set_vendor_merge(f.get("vendor", ""), f.get("target") if action == "merge" else None,
+                                     keep=action == "keep")
+        except StoreError as e:
+            return error_page(str(e), 400)
+        return redirect(url_for("categories_page") + ("#vendors" if action != "undo" else "#vendor-decisions"))
 
     @app.post("/categories/merge")
     def category_merge():
@@ -1142,10 +1171,13 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
         key = analytics.merchant_key(vendor)
         st = store()
+        name = st.vendor_namer()
+        vendor = name(vendor)
         seen = Counter()
         for r in st.conn.execute("SELECT vendor, category FROM log_entries WHERE category IS NOT NULL "
                                  "UNION ALL SELECT vendor, category FROM sheet_entries WHERE category IS NOT NULL"):
-            if analytics.merchant_key(r["vendor"]) == key or label_key(r["vendor"]) == label_key(vendor):
+            v = name(r["vendor"] or "")
+            if analytics.merchant_key(v) == key or label_key(v) == label_key(vendor):
                 seen[a.categorizer.canonical(r["category"])] += 1
         if seen:
             return seen.most_common(1)[0][0], "what you logged for it before"
@@ -1180,9 +1212,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         from ..categories import label_key
 
         st = store()
+        name = st.vendor_namer()
         spellings: dict[str, Counter] = {}
         for r in st.conn.execute("SELECT vendor FROM log_entries UNION ALL SELECT vendor FROM sheet_entries"):
-            v = (r["vendor"] or "").strip()
+            v = name((r["vendor"] or "").strip())
             if v:
                 spellings.setdefault(label_key(v), Counter())[v] += 10  # what you typed beats a statement's version
         for t in a.txns:
@@ -1199,6 +1232,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         from ..categories import label_key
 
         known = known_vendors(a)
+        vendor = store().vendor_namer()(vendor.strip())
         if label_key(vendor) in known:
             return known[label_key(vendor)], False, []
         names = list(known.values())

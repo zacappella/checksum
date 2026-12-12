@@ -24,6 +24,8 @@ row; the arrows at the top go to other months.
 - a different spelling of a known vendor ("corner cafe ") is stored as that vendor;
 - a name that's very close to a known vendor but not the same ("Corner Caffe") isn't saved until you choose: *Use
   Corner Cafe*, or *Keep* the name as typed. A genuinely new vendor is saved without a question.
+- vendor names that drifted earlier (in your spreadsheet too) are suggested for merging on
+  [Categories](categories.md#vendors).
 
 **Category guardrails** keep categories from drifting:
 

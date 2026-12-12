@@ -147,6 +147,10 @@ def build() -> Book:
                               ((2026, 10), "QuickFuel", "Gass"), ((2026, 6), "Farmers Market", "Farm stand")):
         row = next(r for r in b.sheet[ym] if r[2] == merchant)
         row[3] = new
+    # Vendor names drift too: a typo and a spacing variant (Categories: Vendors to review).
+    for ym, merchant, new in (((2026, 8), "Noodle Bar", "Noodle Barr"), ((2026, 9), "FreshMart", "Fresh Mart")):
+        row = next(r for r in b.sheet[ym] if r[2] == merchant)
+        row[2] = new
     for ym in LOG_MONTHS:  # the log's own summary rows, like a real budgeting sheet
         rows = b.sheet[ym]
         spent = sum(cents(float(r[1])) for r in rows if r[1] not in ("-", ""))
