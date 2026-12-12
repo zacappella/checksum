@@ -282,6 +282,11 @@ def seed(home: Path, years: int = 0) -> None:
                                          (date(2026, 11, 23), -4120, "Noodle Bar", "Dining", "with Sam's parents")):
         store.add_log_entry(d, cents_, vendor, cat, note)
     store.set_setting("log_started", "2026-11-18")
+    # Monthly bills: the mortgage and internet are Monthly rows in the spreadsheet already; power (amount varies)
+    # and the gym are due to be logged with a click.
+    for vendor, cat, cents_, day in (("Harbor Mortgage", "Housing", -215000, 1), ("Fibernet", "Utilities", -6999, 10),
+                                     ("City Power", "Utilities", -10500, 18), ("Riverton Gym", "Fitness", -4500, None)):
+        store.add_bill(vendor, cat, cents_, day, "2026-11")
     if past:  # merchants that only appear before the spending log started
         for merchant, cat in (("MAPLEWOOD APTS", "Housing"), ("TOYBARN RIVERTON", "Gifts"), ("SKYWAY AIR", "Travel"),
                               ("HARBOR INN", "Travel")):

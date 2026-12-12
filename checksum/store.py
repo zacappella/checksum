@@ -279,6 +279,27 @@ CREATE INDEX IF NOT EXISTS idx_log_entries_date ON log_entries (entry_date);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """)  # v11
 
+def _v12_bills(conn: sqlite3.Connection) -> None:
+    """Monthly bills: logged with a click each month (not automatically, so a changed amount gets seen). A bill's
+    vendor, category, amount and day are what it was set up with; once logged, the latest month's entry is used
+    instead, so editing that entry updates the bill. day NULL: no exact day. Months are 'YYYY-MM'; stopped: the first
+    month it's not due."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS bills (
+  id INTEGER PRIMARY KEY,
+  vendor TEXT NOT NULL,
+  category TEXT,
+  amount_cents INTEGER NOT NULL,
+  day INTEGER,
+  started TEXT NOT NULL,
+  stopped TEXT,
+  created_at TEXT NOT NULL
+)""")
+    if "bill_id" not in {r[1] for r in conn.execute("PRAGMA table_info(log_entries)")}:
+        conn.execute("ALTER TABLE log_entries ADD COLUMN bill_id INTEGER REFERENCES bills (id)")
+
+
+MIGRATIONS.append(_v12_bills)  # v12
+
 BUCKET_COLORS = ("blue", "amber", "teal", "violet", "rose", "green", "slate")
 
 ISSUE_STATUSES = ("open", "confirmed", "dismissed")  # confirmed = "needs fixing"
@@ -761,7 +782,8 @@ class Store:
             raise StoreError("Notes are at most 300 characters.")
 
     def add_log_entry(self, entry_date: date, amount_cents: int, vendor: str, category: str | None = None,
-                      notes: str | None = None, *, day_known: bool = True, sheet_key: str | None = None) -> int:
+                      notes: str | None = None, *, day_known: bool = True, sheet_key: str | None = None,
+                      bill_id: int | None = None) -> int:
         """amount_cents: negative = money out. day_known False: a monthly entry (dated the 1st)."""
         self._check_log(entry_date, amount_cents, vendor, category, notes)
         if not day_known:
@@ -772,9 +794,9 @@ class Store:
             try:
                 cur = self.conn.execute(
                     "INSERT INTO log_entries (entry_date, day_known, amount_cents, vendor, category, notes, sheet_key, "
-                    "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    "bill_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (entry_date.isoformat(), int(day_known), amount_cents, vendor.strip(), (category or "").strip() or None,
-                     (notes or "").strip() or None, sheet_key, now, now))
+                     (notes or "").strip() or None, sheet_key, bill_id, now, now))
             except sqlite3.IntegrityError:
                 raise StoreError("That spreadsheet row is already in Checksum.")
         return cur.lastrowid
@@ -819,6 +841,38 @@ class Store:
         return [r for r in self.conn.execute("SELECT * FROM sheet_entries WHERE entry_date >= ? ORDER BY entry_date, tab, "
                                              "row_number", (started,))
                 if f"{r['tab']}|{r['row_hash']}" not in brought_in]
+
+    # ---- monthly bills ----
+    def add_bill(self, vendor: str, category: str | None, amount_cents: int, day: int | None, started: str) -> int:
+        """A monthly bill, due from the month started ('YYYY-MM'). day None: no exact day."""
+        self._check_log(date.fromisoformat(started + "-01"), amount_cents, vendor, category, None)
+        if day is not None and not 1 <= day <= 31:
+            raise StoreError("A bill's day is 1 to 31.")
+        with self.conn:
+            return self.conn.execute(
+                "INSERT INTO bills (vendor, category, amount_cents, day, started, created_at) VALUES (?,?,?,?,?,?)",
+                (vendor.strip(), (category or "").strip() or None, amount_cents, day, started, _now())).lastrowid
+
+    def bills(self) -> list[dict]:
+        """Every bill, with its current vendor/category/amount/day: from the latest month's entry once one is logged
+        (so editing that entry updates the bill), else as it was set up. logged: the months it has an entry for."""
+        out = []
+        for b in self.conn.execute("SELECT * FROM bills ORDER BY id"):
+            b = dict(b)
+            entries = self.conn.execute("SELECT * FROM log_entries WHERE bill_id=? ORDER BY entry_date",
+                                        (b["id"],)).fetchall()
+            b["logged"] = {e["entry_date"][:7] for e in entries}
+            if entries:
+                e = entries[-1]
+                b.update(vendor=e["vendor"], category=e["category"], amount_cents=e["amount_cents"],
+                         day=int(e["entry_date"][8:]) if e["day_known"] else None)
+            out.append(b)
+        return out
+
+    def stop_bill(self, bill_id: int, month: str | None) -> None:
+        """Not due from month on ('YYYY-MM'); None: due again. Entries already logged stay."""
+        with self.conn:
+            self.conn.execute("UPDATE bills SET stopped=? WHERE id=?", (month, bill_id))
 
     def setting(self, key: str) -> str | None:
         r = self.conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()

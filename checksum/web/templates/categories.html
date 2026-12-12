@@ -123,8 +123,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     {% set free = choices | rejectattr("bucket") | list %}
     {% set ticking = tick_free and choose == b.id %}
-    <p class="muted small">Tick every category that belongs in {{ b.name }}. A category is in one bucket at most:
-       ticking one from another bucket moves it here, unticking one leaves it without a bucket.</p>
+    <p class="muted small">Check every category that belongs in {{ b.name }}. A category is in one bucket at most:
+       checking one from another bucket moves it here, unchecking one leaves it without a bucket.</p>
     {% macro item(ch, checked, new=false) %}<label class="check{{ ' new' if new }}">
         <input type="hidden" name="all" value="{{ ch.name }}">
         <input type="checkbox" name="cat" value="{{ ch.name }}"{{ " checked" if checked }}>
@@ -138,7 +138,7 @@
     {% if free %}
     <div class="check-group bk-none">
       <h4><span class="swatch" aria-hidden="true"></span>Without a bucket <span class="muted">{{ free | length }}</span>
-        {% if ticking %}<span class="note">Ticked for {{ b.name }}, not saved yet: untick any that don't belong, then save.
+        {% if ticking %}<span class="note">Checked for {{ b.name }}, not saved yet: uncheck any that don't belong, then save.
           <a href="{{ url_for('categories_page', choose=b.id) }}#choose-{{ b.id }}">Undo</a></span>
         {% else %}<a class="button secondary small-btn" href="{{ url_for('categories_page', choose=b.id, tick='free') }}#choose-{{ b.id }}">Select all {{ free | length }}</a>{% endif %}</h4>
       <div class="check-grid">{% for ch in free %}{{ item(ch, ticking, ticking) }}{% endfor %}</div>
@@ -147,7 +147,7 @@
     {% for other in buckets if other.id != b.id %}{% set theirs = choices | selectattr("bucket", "equalto", other.id) | list %}{% if theirs %}
     <div class="check-group bk-{{ other.color }} other">
       <h4><span class="swatch" aria-hidden="true"></span>In {{ other.name }} <span class="muted">{{ theirs | length }}</span>
-        <span class="muted small">tick to move to {{ b.name }}</span></h4>
+        <span class="muted small">check to move to {{ b.name }}</span></h4>
       <div class="check-grid">{% for ch in theirs %}{{ item(ch, false) }}{% endfor %}</div>
     </div>
     {% endif %}{% endfor %}

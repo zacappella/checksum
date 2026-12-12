@@ -34,6 +34,31 @@ row; the arrows at the top go to other months.
 - left empty, the category is what you logged for that vendor before, its [merchant's category](categories.md), what
   its statement charges are, or a description rule, and the confirmation says which.
 
+## Monthly bills { #bills }
+
+Bills that come every month (a mortgage, loans, utilities, subscriptions) don't need retyping. Check **Repeats
+monthly** when you add one, and from then on it's listed under **Bills** each month until it's logged:
+
+- each bill is checked, with the amount to log: **the statement's charge** once that month's statement is in (with last
+  month's amount beside it when they differ), otherwise the latest amount. Change any amount in its row, then **Log
+  checked bills**;
+- a bill without an exact day is logged as a monthly entry; one with a day, on that day;
+- a bill that's already in your spreadsheet that month (same vendor and about the same amount) counts as logged, so
+  it isn't logged twice;
+- the latest month's entry is the bill: to change its amount, day or category for the months after, **Edit** that entry;
+- **Stop** ends a bill from the month shown on (entries already logged stay); **Restart** brings it back.
+- **Check all** / **Uncheck all** at the top of the list (amounts you've typed are kept);
+- the list's last row is the total not logged yet;
+- **Hide bills** collapses the section to one line, how many bills aren't logged and their total (remembered until
+  **Show bills**).
+
+**Monthly charges on your statements that aren't bills yet** lists steady monthly charges Checksum found, still
+going, with **Add as a bill**, or **Not a bill** to stop suggesting it (a steady charge that isn't one, like a
+standing transfer). Charges marked not bills are listed below it, each with **Suggest again**.
+
+Bills aren't logged on their own: one click a month keeps you looking at the amounts, so a bill that went up, or a
+subscription you meant to cancel, gets noticed.
+
 **From a statement charge:** on [Reconcile](reconcile.md), an *in a statement, not in the sheet* finding has **Add to
 log**, which opens the form with its date, amount and vendor filled in.
 
@@ -45,10 +70,10 @@ Once you've added your first entry in Checksum, spreadsheet rows dated from then
 go) are listed under **From Google Sheets, not in Checksum yet**. They already count in Reconcile and Cash flow while
 they wait.
 
-- **Bring in** copies the ticked rows into Checksum: each one's category goes through the same guardrails (a row whose
+- **Bring in** copies the checked rows into Checksum: each one's category goes through the same guardrails (a row whose
   category isn't one of yours needs one chosen, or confirmed as new), and from then on the spreadsheet row isn't counted
   again.
-- A row that **looks like an entry you already made** (same amount, within three days) is flagged and left unticked;
+- A row that **looks like an entry you already made** (same amount, within three days) is flagged and left unchecked;
   **Same purchase: don't count it twice** links them instead.
 
 Spreadsheet months from before you started logging in Checksum keep counting as they are; there's nothing to bring in.

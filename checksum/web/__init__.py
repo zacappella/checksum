@@ -561,7 +561,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     @app.post("/buckets/<int:bucket_id>/categories")
     def bucket_categories(bucket_id: int):
-        """The ticked categories go into this bucket (out of any other); unticked ones that were in it leave it."""
+        """The checked categories go into this bucket (out of any other); unchecked ones that were in it leave it."""
         from ..categories import label_key
 
         st = store()
@@ -1176,7 +1176,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         form = dict(date=f.get("date", ""), monthly=f.get("monthly") == "1", amount=f.get("amount", ""),
                     direction=f.get("direction", "out"), vendor=f.get("vendor", "").strip(),
                     category=f.get("category", "").strip(), notes=f.get("notes", "").strip(),
-                    vendor_ok=f.get("vendor_ok") == "1")
+                    vendor_ok=f.get("vendor_ok") == "1", repeat=f.get("repeat") == "1")
         if f.get("use"):  # chose an existing category from the did-you-mean
             form["category"] = f["use"]
         if f.get("use_vendor"):  # chose a known vendor from the did-you-mean
@@ -1214,13 +1214,19 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         st = store()
         try:
             if entry_id is None:
-                st.add_log_entry(d, signed, form["vendor"], category, form["notes"], day_known=not form["monthly"])
+                bill_id = None
+                if form.get("repeat"):
+                    bill_id = st.add_bill(form["vendor"], category, signed, None if form["monthly"] else d.day,
+                                          d.strftime("%Y-%m"))
+                st.add_log_entry(d, signed, form["vendor"], category, form["notes"], day_known=not form["monthly"],
+                                 bill_id=bill_id)
             else:
                 st.update_log_entry(entry_id, d, signed, form["vendor"], category, form["notes"],
                                     day_known=not form["monthly"])
         except StoreError as e:
             return str(e), None
-        what = f"{form['vendor']} {charts.money(signed)}"
+        what = f"{form['vendor']} {charts.money(signed)}" + (" (a monthly bill from now on)" if form.get("repeat")
+                                                              and entry_id is None else "")
         return None, (f"Saved: {what}" + (f", {category} (from {guessed})" if guessed else f", {category}" if category else
                                           ", no category"))
 
@@ -1255,14 +1261,107 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 return e
         return None
 
+    def bill_date(b: dict, month: str) -> tuple[date, bool]:
+        """The date a bill is logged on in a month (its day, or the month's last day if shorter), and whether the day
+        is known."""
+        y, m = map(int, month.split("-"))
+        if b["day"] is None:
+            return date(y, m, 1), False
+        return date(y, m, min(b["day"], calendar.monthrange(y, m)[1])), True
+
+    def same_merchant(vendor: str, merchant: str) -> bool:
+        """A vendor as you name it and a statement merchant are the same when one's words start the other's:
+        "Fibernet" and "FIBERNET-INTERNET SVCS", "Harbor Mortgage" and "HARBOR MORTGAGE CO"."""
+        v, m = re.findall(r"[A-Z0-9]+", vendor.upper()), re.findall(r"[A-Z0-9]+", merchant.upper())
+        n = min(len(v), len(m))
+        return n > 0 and v[:n] == m[:n]
+
+    def bills_for(month: str) -> dict:
+        """The bills in a month: due (not logged yet, with the amount to log: the statement's charge when there is
+        one, else the latest amount), logged (in Checksum, or a matching spreadsheet row), and stopped."""
+        from ..categories import label_key
+
+        st, a = store(), analysis()
+        sheet, _, _ = st.recon_inputs()
+        others = [s for s in sheet if (s.year, s.month) == tuple(map(int, month.split("-")))]
+
+        def same(vendor: str, cents: int, other_vendor: str, other_cents: int) -> bool:
+            return ((label_key(vendor) == label_key(other_vendor)
+                     or analytics.merchant_key(vendor) == analytics.merchant_key(other_vendor))
+                    and (cents < 0) == (other_cents < 0) and abs(abs(other_cents) - abs(cents)) <= 0.15 * abs(cents))
+
+        due, logged, stopped = [], [], []
+        for b in st.bills():
+            if b["started"] > month:
+                continue
+            if b["stopped"] and month >= b["stopped"]:
+                stopped.append(b)
+                continue
+            # the statement charge for it this month: same merchant (by name, or the spreadsheet vendor its charges
+            # matched before), same direction, the closest amount within half
+            cands = []
+            for t in a.txns:
+                if t.posted.strftime("%Y-%m") != month or (t.amount_cents < 0) != (b["amount_cents"] < 0):
+                    continue
+                linked = any(label_key(v) == label_key(b["vendor"]) for v, _, _ in t.sheet_links)
+                if (same_merchant(b["vendor"], t.merchant) or linked) and abs(abs(t.amount_cents) - abs(b["amount_cents"])) <= 0.5 * abs(b["amount_cents"]):
+                    cands.append(t)
+            stmt = min(cands, key=lambda t: abs(abs(t.amount_cents) - abs(b["amount_cents"])), default=None)
+            if month in b["logged"]:
+                logged.append(dict(b=b, where="Checksum", stmt=stmt, cents=abs(b["amount_cents"])))
+                continue
+            other = next((s for s in others if same(b["vendor"], b["amount_cents"], s.vendor, s.amount_cents)), None)
+            if other is not None:
+                logged.append(dict(b=b, where="your spreadsheet" if not other.key.startswith("log|") else "Checksum",
+                                   stmt=stmt, cents=abs(other.amount_cents)))
+                continue
+            d, known = bill_date(b, month)
+            due.append(dict(b=b, date=d, day_known=known, stmt=stmt,
+                            cents=abs(stmt.amount_cents if stmt else b["amount_cents"])))
+        return dict(due=due, logged=logged, stopped=stopped, due_cents=sum(x["cents"] for x in due if x["b"]["amount_cents"] < 0))
+
+    def not_bills() -> list[list]:
+        """Monthly charges you marked as not bills: [merchant, amount in cents when marked, how it was shown]."""
+        try:
+            return json.loads(store().setting("not_bills") or "[]")
+        except ValueError:
+            return []
+
+    def is_not_bill(merchant: str, cents: int, marked: list[list]) -> bool:
+        """Same merchant and within 15% of the amount it was marked at (two loans at one servicer stay apart)."""
+        return any(m == merchant and abs(cents - c) <= 0.15 * c for m, c, _ in marked)
+
+    def bill_suggestions(month: str) -> list:
+        """Steady monthly charges on your statements, still going, that aren't a bill yet."""
+        from ..categories import label_key
+
+        a = analysis()
+        bills = store().bills()
+        have = {analytics.merchant_key(b["vendor"]) for b in bills} | {label_key(b["vendor"]) for b in bills}
+        y, m = map(int, month.split("-"))
+        recent = {f"{y - (m <= k)}-{(m - k - 1) % 12 + 1:02d}" for k in range(3)}  # this month and the two before
+        out, marked = [], not_bills()
+        for r in a.recurring:
+            if is_not_bill(r.merchant, r.last_cents, marked):
+                continue
+            if r.months[-1] not in recent or r.merchant in have or any(same_merchant(b["vendor"], r.merchant) for b in bills):
+                continue
+            if any(label_key(s.split(" · ")[0]) in have for s in r.sheet):
+                continue
+            vendor = (r.sheet[0].split(" · ")[0] if r.sheet else None) or r.name or analytics.title(r.merchant)
+            out.append(dict(vendor=vendor, category=r.category if r.category != analytics.UNCATEGORIZED else "",
+                            cents=r.last_cents, day=r.txns[-1].posted.day, account=r.account, merchant=r.merchant))
+        return sorted(out, key=lambda x: -x["cents"])
+
     @app.get("/log")
     def log_page(form: dict | None = None, problem: str | None = None, guardrail: dict | None = None,
-                 saved: str | None = None, edit_id: int | None = None):
+                 saved: str | None = None, edit_id: int | None = None, bill_state: dict | None = None):
         st = store()
         a = analysis()
         entries_all = st.log_entries()
         months_with = sorted({e["entry_date"][:7] for e in entries_all} | ({date.today().strftime("%Y-%m")}))
-        month = request.args.get("month") or (form or {}).get("date", "")[:7] or date.today().strftime("%Y-%m")
+        month = (request.args.get("month") or (bill_state or {}).get("month") or (form or {}).get("date", "")[:7]
+                 or date.today().strftime("%Y-%m"))
         if not re.fullmatch(r"\d{4}-\d{2}", month):
             abort(404, "Unknown month.")
         args = request.args
@@ -1299,7 +1398,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                sheet_tabs=sorted({r["tab"] for r in tab_rows}), sheet_count=len(tab_rows),
                                total_out=-sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] < 0),
                                total_in=sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] > 0),
-                               editing=st.log_entry(edit_id) if edit_id else None)
+                               editing=st.log_entry(edit_id) if edit_id else None,
+                               bills=bills_for(month), bill_suggestions=bill_suggestions(month), not_bills=not_bills(),
+                               bills_hidden=st.setting("bills_hidden") == "1", bill_state=bill_state,
+                               bill_names={b["id"]: b["vendor"] for b in st.bills()})
 
     def shifted(form: dict) -> bool:
         """The ‹ › buttons beside the date: move it a day without saving, keeping what's typed."""
@@ -1343,6 +1445,98 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             return log_page(form=form, problem=problem, guardrail=result if isinstance(result, dict) else None,
                             edit_id=entry_id)
         return redirect(url_for("log_page", month=form["date"][:7], saved=result) + "#entries")
+
+    @app.post("/log/bills")
+    def log_bills():
+        """Log the checked bills for a month, each at the amount in its row."""
+        month = request.form.get("month", "")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(400)
+        if request.form.get("tick") in ("all", "none"):  # Check all / Uncheck all: show the list again, amounts kept
+            return log_page(bill_state=dict(month=month, all=request.form["tick"] == "all",
+                                            amounts={k[7:]: v for k, v in request.form.items() if k.startswith("amount:")}))
+        st = store()
+        due = {str(x["b"]["id"]): x for x in bills_for(month)["due"]}
+        done, total, bad = [], 0, []
+        for bid in request.form.getlist("bill"):
+            x = due.get(bid)
+            if x is None:
+                continue
+            cents = parse_amount(request.form.get(f"amount:{bid}", ""))
+            if not cents:
+                bad.append(x["b"]["vendor"])
+                continue
+            signed = -cents if x["b"]["amount_cents"] < 0 else cents
+            st.add_log_entry(x["date"], signed, x["b"]["vendor"], x["b"]["category"], day_known=x["day_known"],
+                             bill_id=x["b"]["id"])
+            done.append(x["b"]["vendor"])
+            total += signed
+        msg = (f"Logged {len(done)} bill{'s' if len(done) != 1 else ''}, {charts.money(total)}" if done else "No bills logged")
+        if bad:
+            msg += f"; {', '.join(bad)} need{'s' if len(bad) == 1 else ''} an amount"
+        return redirect(url_for("log_page", month=month, saved=msg) + "#bills")
+
+    @app.post("/log/bills/add")
+    def log_bill_add():
+        """Set up a bill suggested from your statements, due from the month shown."""
+        f = request.form
+        month = f.get("month", "")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(400)
+        a = analysis()
+        cents = parse_amount(f.get("amount", ""))
+        category = f.get("category", "").strip() or None
+        if category:
+            category = check_category(a, category)[0]
+        vendor = check_vendor(a, f.get("vendor", ""))[0]
+        for b in store().bills():
+            if (not b["stopped"] and same_merchant(vendor, b["vendor"]) and cents
+                    and abs(abs(b["amount_cents"]) - cents) <= 0.15 * cents):
+                return redirect(url_for("log_page", month=month, saved=f"{b['vendor']} is already a bill") + "#bills")
+        try:
+            store().add_bill(vendor, category, -(cents or 0),
+                             int(f["day"]) if f.get("day", "").isdigit() else None, month)
+        except StoreError as e:
+            return redirect(url_for("log_page", month=month, saved=f"Not added: {e}") + "#bills")
+        return redirect(url_for("log_page", month=month, saved=f"Added {f.get('vendor')} as a monthly bill") + "#bills")
+
+    @app.post("/log/bills/toggle")
+    def log_bills_toggle():
+        """Collapse or expand the Bills section (remembered)."""
+        month = request.form.get("month", "")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(400)
+        store().set_setting("bills_hidden", "1" if request.form.get("hidden") == "1" else None)
+        return redirect(url_for("log_page", month=month) + "#bills")
+
+    @app.post("/log/bills/not-a-bill")
+    def log_not_a_bill():
+        """Hide a suggested monthly charge from the suggestions (again=1: show it again)."""
+        f = request.form
+        month = f.get("month", "")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(400)
+        merchant = f.get("merchant", "").strip()
+        label = f.get("vendor", "").strip()[:80] or next((x[2] for x in not_bills() if x[0] == merchant), merchant)
+        cents = parse_amount(f.get("amount", "")) or 0
+        if not merchant:
+            abort(400)
+        marked = [x for x in not_bills() if not (x[0] == merchant and (f.get("again") == "1" or abs(cents - x[1]) <= 0.15 * x[1]))]
+        if f.get("again") != "1":
+            marked.append([merchant, cents, label])
+        store().set_setting("not_bills", json.dumps(marked) if marked else None)
+        msg = f"{label} is suggested again" if f.get("again") == "1" else f"{label}: not a bill, no longer suggested"
+        return redirect(url_for("log_page", month=month, saved=msg) + "#bills")
+
+    @app.post("/log/bills/<int:bill_id>/stop")
+    def log_bill_stop(bill_id: int):
+        month = request.form.get("month", "")
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            abort(400)
+        again = request.form.get("again") == "1"
+        store().stop_bill(bill_id, None if again else month)
+        return redirect(url_for("log_page", month=month, saved="Bill due again" if again else
+                                f"Bill stopped from {month_name(month)} on (entries already logged stay)") + "#bills")
 
     @app.post("/log/<int:entry_id>/delete")
     def log_delete(entry_id: int):

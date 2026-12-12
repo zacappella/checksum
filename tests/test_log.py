@@ -178,3 +178,126 @@ class TestAddToLog(PagesBase):
         form = self.get("/log", month="2026-10", date="2026-10-09", amount="30.00", direction="out", vendor="Mystery Shop")[1]
         self.assertIn('value="Mystery Shop"', form)
         self.assertIn('value="2026-10-09"', form)
+
+
+class TestBills(LogBase):
+    """Monthly bills. The fixture's internet bill (Fibernet) is charged on the 13th: $69.99 to September, $70.99 in October."""
+
+    def bills_section(self, month):
+        html = self.get("/log", month=month)[1]
+        return html.split('<section id="bills">')[1].split("</section>")[0] if '<section id="bills">' in html else ""
+
+    def test_repeats_monthly_makes_a_bill_logged_with_a_click(self):
+        self.add(date="2026-09-03", vendor="Gym", category="Fees", amount="40.00", monthly="1", repeat="1")
+        with Store(self.db) as st:
+            (bill,) = st.bills()
+            self.assertEqual((bill["vendor"], bill["amount_cents"], bill["day"], bill["started"]), ("Gym", -4000, None, "2026-09"))
+        self.assertIn("Logged: Gym.", self.bills_section("2026-09"))
+        self.assertNotIn('name="bill"', self.bills_section("2026-09"))  # nothing due: it's logged
+        self.assertEqual(self.bills_section("2026-08"), "")  # not due before it started
+        oct_ = self.bills_section("2026-10")
+        self.assertIn('name="amount:1" value="40.00"', oct_)
+        self.assertIn("latest amount", oct_)
+        r = self.post("/log/bills", {"month": "2026-10", "bill": "1", "amount:1": "42.50"})
+        self.assertIn("Logged+1+bill", r.headers["Location"])
+        (e,) = self.entries("2026-10")
+        self.assertEqual((e["entry_date"], e["day_known"], e["amount_cents"], e["category"], e["bill_id"]),
+                         ("2026-10-01", 0, -4250, "Fees", 1))
+        self.assertIn('name="amount:1" value="42.50"', self.bills_section("2026-11"))  # the latest month's amount
+        self.post("/log/bills", {"month": "2026-10", "bill": "1", "amount:1": "42.50"})
+        self.assertEqual(len(self.entries("2026-10")), 1)  # logging twice doesn't add it twice
+
+    def test_the_statement_amount_is_used_when_its_in(self):
+        with Store(self.db) as st:
+            st.add_bill("Fibernet", "Utilities", -6999, 13, "2026-09")
+        oct_ = self.bills_section("2026-10")
+        self.assertIn('value="70.99"', oct_)  # October's charge, not the $69.99 it was set up with
+        self.assertIn("from the statement (2026-10-13); last $69.99", oct_)
+        self.post("/log/bills", {"month": "2026-10", "bill": "1", "amount:1": "70.99"})
+        (e,) = self.entries("2026-10")
+        self.assertEqual((e["entry_date"], e["day_known"]), ("2026-10-13", 1))
+        html = self.get("/log", month="2026-10")[1]
+        self.assertIn('<span class="pill ok">matched</span>', html)
+
+    def test_a_spreadsheet_row_counts_as_logged(self):
+        with Store(self.db) as st:
+            st.add_bill("Fibernet", "Utilities", -6999, None, "2026-09")
+            st.add_bill("Fibernet", "Utilities", -20000, None, "2026-09")  # same vendor, another amount: still due
+        (self.csv / "Oct 2026.csv").write_text("Date,Cost,Merchant,Category,Payment,Notes\nMonthly,70.99,Fibernet,Utilities,,\n")
+        self.post("/sheet/sync")
+        oct_ = self.bills_section("2026-10")
+        self.assertIn("Logged: Fibernet (in your spreadsheet).", oct_)
+        self.assertIn('name="bill" value="2"', oct_)
+        self.assertNotIn('name="bill" value="1"', oct_)
+
+    def test_stop_and_restart(self):
+        with Store(self.db) as st:
+            st.add_bill("Gym", "Fees", -4000, 1, "2026-09")
+        self.post("/log/bills/1/stop", {"month": "2026-10"})
+        self.assertIn('name="bill" value="1"', self.bills_section("2026-09"))  # earlier months: still due
+        self.assertIn("Stopped: Gym.", self.bills_section("2026-11"))
+        self.post("/log/bills/1/stop", {"month": "2026-11", "again": "1"})
+        self.assertIn('name="bill" value="1"', self.bills_section("2026-11"))
+
+    def test_suggested_from_statements(self):
+        sec = self.bills_section("2026-10")
+        self.assertIn("aren't bills yet", sec)
+        vendor = sec.split('name="vendor" value="Fibernet')[1].split('"')[0]
+        vendor = "Fibernet" + vendor
+        self.post("/log/bills/add", {"month": "2026-10", "vendor": vendor, "category": "Utilities", "amount": "70.99",
+                                     "day": "13"})
+        with Store(self.db) as st:
+            (bill,) = st.bills()
+        self.assertEqual((bill["amount_cents"], bill["day"], bill["started"]), (-7099, 13, "2026-10"))
+        self.assertNotIn('name="vendor" value="Fibernet', self.bills_section("2026-10"))  # no longer suggested
+        r = self.post("/log/bills/add", {"month": "2026-10", "vendor": "Fibernet", "amount": "71.50"})
+        self.assertIn("is+already+a+bill", r.headers["Location"])
+        with Store(self.db) as st:
+            self.assertEqual(len(st.bills()), 1)
+
+    def test_not_a_bill(self):
+        sec = self.bills_section("2026-10")
+        merchant = sec.split('name="vendor" value="Fibernet')[1].split('name="merchant" value="')[1].split('"')[0]
+        r = self.post("/log/bills/not-a-bill", {"month": "2026-10", "merchant": merchant, "vendor": "Fibernet",
+                                                "amount": "70.99"})
+        self.assertIn("no+longer+suggested", r.headers["Location"])
+        sec = self.bills_section("2026-10")
+        self.assertNotIn('name="vendor" value="Fibernet', sec)
+        self.assertIn("Marked not bills: Fibernet ($70.99).", sec)
+        self.post("/log/bills/not-a-bill", {"month": "2026-10", "merchant": merchant, "again": "1"})
+        self.assertIn('name="vendor" value="Fibernet', self.bills_section("2026-10"))
+        with Store(self.db) as st:
+            self.assertIsNone(st.setting("not_bills"))
+
+    def test_still_to_be_charged_and_hiding(self):
+        with Store(self.db) as st:
+            st.add_bill("Fibernet", "Utilities", -6999, 13, "2026-10")  # on October's statement
+            st.add_bill("Gym", "Fees", -4000, None, "2026-10")  # not charged
+            st.add_bill("Water", "Utilities", -2500, None, "2026-10")
+            st.add_log_entry(date(2026, 10, 1), -2500, "Water", "Utilities", day_known=False, bill_id=3)  # logged, not charged
+        sec = self.bills_section("2026-10")
+        self.assertNotIn("not charged yet", sec)
+        self.assertIn('Not logged yet</td><td class="num">$110.99</td>', sec)  # Fibernet $70.99 + Gym $40
+        self.post("/log/bills/toggle", {"month": "2026-10", "hidden": "1"})
+        sec = self.bills_section("2026-10")
+        self.assertIn("Show bills", sec)
+        self.assertNotIn('name="bill"', sec)
+        self.assertIn("2 bills not logged yet:\n   <strong>$110.99</strong>.", sec)  # the summary stays
+        self.post("/log/bills/toggle", {"month": "2026-10", "hidden": "0"})
+        self.assertIn('name="bill"', self.bills_section("2026-10"))
+
+    def test_tick_all_and_none(self):
+        with Store(self.db) as st:
+            st.add_bill("Gym", "Fees", -4000, None, "2026-10")
+            st.add_bill("Water", "Utilities", -2500, None, "2026-10")
+        html = self.post("/log/bills", {"month": "2026-10", "tick": "none", "amount:1": "41.00", "amount:2": "25.00"}
+                         ).get_data(as_text=True)
+        self.assertIn("Spending log <span class=\"muted-h\">October 2026", html)
+        self.assertNotIn('name="bill" value="1" checked', html)
+        self.assertNotIn('name="bill" value="2" checked', html)
+        self.assertIn('name="amount:1" value="41.00"', html)  # what was typed is kept
+        self.assertEqual(self.entries(), [])  # nothing logged
+        html = self.post("/log/bills", {"month": "2026-10", "tick": "all", "bill": "1"}).get_data(as_text=True)
+        self.assertIn('name="bill" value="1" checked', html)
+        self.assertIn('name="bill" value="2" checked', html)
+

@@ -362,6 +362,14 @@ details.ycat[open] { overflow-x: auto; }
 .pill.src { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); font-weight: 600; display: inline-block; margin-bottom: .3rem; }
 /* spending log */
 .stepper input[type=month] { width: auto; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.section-head form { margin: 0; }
+table.bills th.tick-all { white-space: nowrap; text-transform: none; letter-spacing: 0; }
+table.bills th.tick-all .link-button { font-size: .8rem; color: var(--accent); }
+table.bills tfoot td { font-weight: 600; border-top: 1px solid var(--line); }
+table.bills input.amount { width: 7.5rem; text-align: right; }
+.bill-suggest { margin: .6rem 0 1.2rem; }
+.bill-suggest summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .date-step { display: grid; gap: .3rem; font-weight: 600; font-size: .9rem; }
 .date-step > span { display: flex; align-items: center; gap: .35rem; }
 .date-step input { flex: 1; min-width: 0; font-weight: 400; }

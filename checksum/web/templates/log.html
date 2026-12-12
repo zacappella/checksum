@@ -49,6 +49,10 @@
       <label class="wide">Vendor <input name="vendor" value="{{ form.vendor }}" list="vendors" maxlength="80" required autocomplete="off" placeholder="Start typing: vendors you've used are suggested"></label>
       <label class="wide">Category <input name="category" value="{{ form.category }}" list="cats" maxlength="40" autocomplete="off" placeholder="Start typing, or leave empty for the vendor's usual one"></label>
       <label class="wide">Notes <input name="notes" value="{{ form.notes }}" maxlength="300" placeholder="Optional"></label>
+      {% if not editing %}<label class="check-inline wide"><input type="checkbox" name="repeat" value="1"{{ " checked" if form.repeat }}>
+        Repeats monthly: a bill, ready to log with a click each month</label>
+      {% elif editing.bill_id %}<p class="muted small wide">Part of the monthly bill {{ bill_names.get(editing.bill_id, "") }}:
+        if this is its latest month, next month starts from what you save here.</p>{% endif %}
     </div>
     <datalist id="vendors">{% for v in vendors %}<option value="{{ v }}">{% endfor %}</datalist>
     <datalist id="cats">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
@@ -61,6 +65,79 @@
   </form>
 </section>
 
+{% if bills.due or bills.logged or bills.stopped or bill_suggestions or not_bills %}
+<section id="bills">
+<div class="section-head"><h2>Bills {% if bills.due or bills.logged %}<span class="muted">{{ bills.logged | length }} of {{ bills.due | length + bills.logged | length }} logged</span>{% endif %}</h2>
+  <form method="post" action="{{ url_for('log_bills_toggle') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+    <button type="submit" class="secondary small" name="hidden" value="{{ '0' if bills_hidden else '1' }}"
+            aria-expanded="{{ 'false' if bills_hidden else 'true' }}">{{ "Show bills" if bills_hidden else "Hide bills" }}</button>
+  </form></div>
+{% if bills_hidden %}
+<p class="muted">{% if bills.due %}{{ bills.due | length }} bill{{ "s" if bills.due | length != 1 }} not logged yet:
+   <strong>{{ bills.due_cents | money }}</strong>.{% else %}All of {{ month_name(month) }}'s bills are logged.{% endif %}</p>
+{% else %}
+{% if bills.due %}
+<p class="muted">Your monthly bills not logged for {{ month_name(month) }} yet. The amount is the statement's charge when
+   it's in, otherwise the latest amount; change any before logging.</p>
+<form method="post" action="{{ url_for('log_bills') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+  <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Log checked bills</button>
+  <table class="txns bills">
+    <thead><tr><th class="tick-all"><button type="submit" class="link-button" name="tick" value="all" formnovalidate formaction="{{ url_for('log_bills') }}#bills">Check all</button>
+      <button type="submit" class="link-button" name="tick" value="none" formnovalidate formaction="{{ url_for('log_bills') }}#bills">Uncheck all</button></th>
+      <th>Vendor</th><th>Category</th><th>Day</th><th class="num">Amount</th><th></th></tr></thead>
+    <tbody>{% for x in bills.due %}<tr>
+      <td><input type="checkbox" name="bill" value="{{ x.b.id }}"{{ " checked" if not bill_state or bill_state.all }} aria-label="Log {{ x.b.vendor }}"></td>
+      <td>{{ x.b.vendor }}</td>
+      <td>{{ x.b.category or "" }}</td>
+      <td class="nowrap">{% if x.day_known %}{{ x.date.isoformat() }}{% else %}<span class="muted">Monthly</span>{% endif %}</td>
+      <td class="num"><input class="amount" name="amount:{{ x.b.id }}" value="{{ (bill_state.amounts.get(x.b.id | string) if bill_state else none) or '%.2f' % (x.cents / 100) }}" inputmode="decimal"
+            aria-label="Amount for {{ x.b.vendor }}">
+        {% if x.stmt %}<br><span class="muted small">from the statement ({{ x.stmt.posted.isoformat() }}){% if x.cents != x.b.amount_cents | abs %}; last {{ (x.b.amount_cents | abs) | money }}{% endif %}</span>
+        {% else %}<br><span class="muted small">latest amount</span>{% endif %}</td>
+      <td><button type="submit" class="link-button" formaction="{{ url_for('log_bill_stop', bill_id=x.b.id) }}" formnovalidate
+            title="Not due from {{ month_name(month) }} on">Stop</button></td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td></td><td colspan="3">Not logged yet</td><td class="num">{{ bills.due_cents | money }}</td><td></td></tr></tfoot>
+  </table>
+  <p class="buttons"><button type="submit">Log checked bills</button></p>
+</form>
+{% endif %}
+{% if bills.logged %}<p class="muted small">Logged: {% for x in bills.logged %}{{ x.b.vendor }}{% if x.where != "Checksum" %} (in {{ x.where }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+{% if bills.stopped %}<form class="inline-note" method="post" action="{{ url_for('log_bill_stop', bill_id=0) }}">
+  <span class="muted small">Stopped: {% for b in bills.stopped %}{{ b.vendor }}{{ ", " if not loop.last }}{% endfor %}.</span>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+  <input type="hidden" name="again" value="1">
+  {% for b in bills.stopped %}<button type="submit" class="link-button" formaction="{{ url_for('log_bill_stop', bill_id=b.id) }}">Restart {{ b.vendor }}</button>{% endfor %}
+</form>{% endif %}
+{% if bill_suggestions %}
+<details class="bill-suggest"{% if not (bills.due or bills.logged) %} open{% endif %}>
+  <summary>Monthly charges on your statements that aren't bills yet ({{ bill_suggestions | length }})</summary>
+  <table class="txns">
+    <thead><tr><th>Vendor</th><th>Category</th><th>Usual day</th><th class="num">Latest</th><th></th></tr></thead>
+    <tbody>{% for s in bill_suggestions %}<tr>
+      <td>{{ s.vendor }}<br><span class="muted small">{{ s.account }}</span></td><td>{{ s.category }}</td><td>{{ s.day }}</td>
+      <td class="num">{{ s.cents | money }}</td>
+      <td><form method="post" action="{{ url_for('log_bill_add') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+        <input type="hidden" name="vendor" value="{{ s.vendor }}"><input type="hidden" name="category" value="{{ s.category }}">
+        <input type="hidden" name="amount" value="{{ '%.2f' % (s.cents / 100) }}"><input type="hidden" name="day" value="{{ s.day }}">
+        <button type="submit" class="secondary">Add as a bill</button>
+        <input type="hidden" name="merchant" value="{{ s.merchant }}">
+        <button type="submit" class="link-button" formaction="{{ url_for('log_not_a_bill') }}">Not a bill</button></form></td></tr>{% endfor %}</tbody>
+  </table>
+</details>
+{% endif %}
+{% if not_bills %}<form class="inline-note" method="post" action="{{ url_for('log_not_a_bill') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="month" value="{{ month }}">
+  <input type="hidden" name="again" value="1">
+  <span class="muted small">Marked not bills: {% for m, c, label in not_bills %}{{ label }} ({{ c | money }}){{ ", " if not loop.last }}{% endfor %}.</span>
+  {% for m, c, label in not_bills %}<button type="submit" class="link-button" name="merchant" value="{{ m }}">Suggest {{ label }} again</button>{% endfor %}
+</form>{% endif %}
+{% endif %}
+</section>
+{% endif %}
+
 <h2 id="entries">{{ month_name(month) }}</h2>
 {% if entries %}
 <p class="muted">{{ entries | length }} entr{{ "y" if entries | length == 1 else "ies" }}: {{ total_out | money }} spent{% if total_in %},
@@ -69,7 +146,7 @@
   <thead><tr><th>Date</th><th>Vendor</th><th>Category</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
   <tbody>{% for x in entries %}{% set e = x.e %}{% set s = x.status %}<tr{% if editing and editing.id == e.id %} class="current"{% endif %}>
     <td class="nowrap">{% if e.day_known %}{{ e.entry_date }}{% else %}{{ e.entry_date[:7] }} <span class="muted">(monthly)</span>{% endif %}</td>
-    <td>{{ e.vendor }}{% if e.notes %}<br><span class="muted small">{{ e.notes }}</span>{% endif %}{% if e.sheet_key %}<br><span class="muted small">from Google Sheets</span>{% endif %}</td>
+    <td>{{ e.vendor }}{% if e.bill_id %} <span class="chip">bill</span>{% endif %}{% if e.notes %}<br><span class="muted small">{{ e.notes }}</span>{% endif %}{% if e.sheet_key %}<br><span class="muted small">from Google Sheets</span>{% endif %}</td>
     <td>{{ e.category or "" }}</td>
     <td class="num {{ 'out' if e.amount_cents < 0 else 'in' }}">{{ e.amount_cents | flow }}</td>
     <td>{% if not s %}<span class="muted small">&mdash;</span>
@@ -110,7 +187,7 @@
       <td class="num {{ 'out' if r.amount_cents < 0 else 'in' }}">{{ r.amount_cents | flow }}</td>
       <td>{% if x.dup %}<span class="chip warn">looks like your entry on {{ x.dup.entry_date }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table>
-  <p class="buttons"><button type="submit">Bring in the ticked rows</button></p>
+  <p class="buttons"><button type="submit">Bring in the checked rows</button></p>
 </form>
 {% for x in inbox if x.dup %}{% set r = x.r %}
 <form class="inline-note" method="post" action="{{ url_for('log_link') }}">

@@ -84,10 +84,10 @@ class TestPages(PagesBase):
         self.assertIn(f'href="/categories?choose={ess}&amp;tick=free#choose-{ess}">Select all 2</a>', chooser)
         html = self.get("/categories", choose=str(ess), tick="free")[1]
         chooser = html.split(f'id="choose-{ess}"')[1].split("</details>")[0]
-        self.assertIn('value="Utilities" checked', chooser)  # no bucket: ticked
+        self.assertIn('value="Utilities" checked', chooser)  # no bucket: checked
         self.assertIn('value="Fees" checked', chooser)
         self.assertNotIn('value="Groceries" checked', chooser)  # in Non-essential: left alone
-        self.assertIn("Ticked for Essential, not saved yet", chooser)
+        self.assertIn("Checked for Essential, not saved yet", chooser)
         self.assertIn('<label class="check new">', chooser)
         other = html.split(f'id="choose-{non}"')[1].split("</details>")[0]
         self.assertNotIn('value="Utilities" checked', other)  # only the bucket being chosen

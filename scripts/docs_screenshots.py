@@ -51,7 +51,7 @@ PAGES = [
     ("reconcile-amount", "/reconcile?month=2026-09", 1200),
     ("reconcile-in-progress", "/reconcile?month=2026-11", 1350),
     ("transactions", "/review?month=2026-10", 1600),
-    ("spending-log", "/log?month=2026-11", 2200),
+    ("spending-log", "/log?month=2026-11", 2650),
     ("google-sheets", "/sheet", 1150),
     ("issues", "/sheet/issues", 1500),
     ("accounts", "/accounts", 1250),

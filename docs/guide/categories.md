@@ -14,10 +14,10 @@ color). Each bucket shows what its categories added up to over the last 12 month
 color or deletes it (its categories are left without a bucket).
 
 Each bucket card lists its categories. To fill a bucket, click **Choose categories** on its card. The checklist is
-grouped: the categories already in the bucket (ticked), those **without a bucket**, and those in each other bucket
-(under its name and color). Tick every category that belongs and save. A category is in one bucket at most, so
-ticking one from another bucket moves it, and unticking one leaves it without a bucket. **Select all** in the
-*Without a bucket* group ticks all of those at once (highlighted, and not saved until you save; *Undo* clears them). You can also set categories one at a
+grouped: the categories already in the bucket (checked), those **without a bucket**, and those in each other bucket
+(under its name and color). Check every category that belongs and save. A category is in one bucket at most, so
+checking one from another bucket moves it, and unchecking one leaves it without a bucket. **Select all** in the
+*Without a bucket* group checks all of those at once (highlighted, and not saved until you save; *Undo* clears them). You can also set categories one at a
 time in the **Your categories** table and click **Save buckets**. Nothing is put in a bucket for you. A bucket follows
 the category through spelling variants and merges.
 
