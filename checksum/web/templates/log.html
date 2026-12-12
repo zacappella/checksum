@@ -18,6 +18,8 @@
   <h2>{% if editing %}Edit the entry{% else %}Add an entry{% endif %}</h2>
   <form method="post" action="{{ url_for('log_edit', entry_id=edit_id) if editing else url_for('log_add') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {# Enter submits the form's first button: make that Save, not a day arrow or a suggestion #}
+    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">{{ "Save" if editing else "Add" }}</button>
     {% if form.vendor_ok %}<input type="hidden" name="vendor_ok" value="1">{% endif %}
     {% if guardrail and guardrail.kind == "vendor" %}
     <div class="banner warn guard" role="alert">
@@ -34,7 +36,10 @@
     </div>
     {% endif %}
     <div class="log-grid">
-      <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
+      <div class="date-step"><label for="log-date">Date</label>
+        <span><button type="submit" name="shift" value="-1" class="step" formnovalidate aria-label="Day before" title="Day before">&lsaquo;</button>
+        <input type="date" id="log-date" name="date" value="{{ form.date }}" required>
+        <button type="submit" name="shift" value="1" class="step" formnovalidate aria-label="Day after" title="Day after">&rsaquo;</button></span></div>
       <label class="check-inline"><input type="checkbox" name="monthly" value="1"{{ " checked" if form.monthly }}> Monthly (no exact day)</label>
       <label>Amount <input name="amount" value="{{ form.amount }}" inputmode="decimal" placeholder="12.34" required autofocus></label>
       <fieldset class="seg-radio"><legend class="sr-only">Money</legend>

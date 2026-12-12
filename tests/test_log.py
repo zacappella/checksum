@@ -93,6 +93,20 @@ class TestGuardrails(LogBase):
         self.add(vendor="Hardware Barn", category="Groceries", amount="9")  # new and not close to anything: no question
         self.assertIn("Hardware Barn", [e["vendor"] for e in self.entries()])
 
+    def test_day_arrows_move_the_date_without_saving(self):
+        html = self.add(date="2026-10-01", shift="-1", amount="", vendor="Typed vendor").get_data(as_text=True)
+        self.assertIn('name="date" value="2026-09-30"', html)  # a day back, across the month
+        self.assertIn('value="Typed vendor"', html)  # what was typed is kept
+        self.assertIn("Spending log <span class=\"muted-h\">September 2026", html)
+        self.assertEqual(self.entries("2026-09") + self.entries(), [])  # nothing saved
+        self.add()
+        e = self.entries()[0]
+        html = self.post(f"/log/{e['id']}/edit", dict(date="2026-10-05", shift="1", amount="450.00", direction="out",
+                                                      vendor="Grocer", category="Groceries")).get_data(as_text=True)
+        self.assertIn('name="date" value="2026-10-06"', html)
+        self.assertIn("Edit the entry", html)
+        self.assertEqual(self.entries()[0]["entry_date"], "2026-10-05")  # not saved until Save
+
     def test_form_errors_keep_what_was_typed(self):
         html = self.add(amount="abc", vendor="Typed vendor").get_data(as_text=True)
         self.assertIn("Enter an amount", html)

@@ -25,7 +25,7 @@ import time
 import webbrowser
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -1301,9 +1301,22 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                total_in=sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] > 0),
                                editing=st.log_entry(edit_id) if edit_id else None)
 
+    def shifted(form: dict) -> bool:
+        """The ‹ › buttons beside the date: move it a day without saving, keeping what's typed."""
+        step = request.form.get("shift")
+        if step not in ("-1", "1"):
+            return False
+        try:
+            form["date"] = (date.fromisoformat(form["date"]) + timedelta(days=int(step))).isoformat()
+        except ValueError:
+            form["date"] = date.today().isoformat()
+        return True
+
     @app.post("/log/add")
     def log_add():
         form = log_form_from(request.form)
+        if shifted(form):
+            return log_page(form=form)
         problem, result = save_log_form(form, None, request.form.get("confirm_new") == "1")
         if problem or isinstance(result, dict):
             return log_page(form=form, problem=problem, guardrail=result if isinstance(result, dict) else None)
@@ -1323,6 +1336,8 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     @app.post("/log/<int:entry_id>/edit")
     def log_edit(entry_id: int):
         form = log_form_from(request.form)
+        if shifted(form):
+            return log_page(form=form, edit_id=entry_id)
         problem, result = save_log_form(form, entry_id, request.form.get("confirm_new") == "1")
         if problem or isinstance(result, dict):
             return log_page(form=form, problem=problem, guardrail=result if isinstance(result, dict) else None,

@@ -9,7 +9,8 @@ from either are counted together, so a spreadsheet can stay a backup way to log 
 
 ## Logging in Checksum { #checksum }
 
-On *Spending log*, add an entry: the date (or *Monthly* for a bill without an exact day), the amount, whether you spent
+On *Spending log*, add an entry: the date (the ‹ › beside it move it a day at a time, keeping what you've typed;
+or *Monthly* for a bill without an exact day), the amount, whether you spent
 or received it, the vendor, a category and optional notes. After *Add*, the page stays on the form, blank and keeping the date, ready for the next entry; a
 confirmation above it says what was saved. Each month's entries are listed with what checking them
 against your statements found: **matched** (and to which charge), **amount differs** (by how much), **not in any
