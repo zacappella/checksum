@@ -31,6 +31,16 @@ Statements come from PDFs you download from your bank's website. Checksum recogn
 
 Running it again later only adds what's new, so the routine is: save new PDFs into the folder, import the folder.
 
+### macOS isn't letting Checksum read the folder { #macos-access }
+
+macOS protects *Documents*, *Desktop*, *Downloads* and cloud drives, and asks before an app may read them. Checksum has
+the access of the app you started it from (Terminal, iTerm, ...). If that was refused, or was reset, the import says so:
+
+1. Open **System Settings > Privacy & Security > Files & Folders**, find that app, and turn on the folder.
+2. Quit the app completely and reopen it, then start Checksum again.
+
+Or keep the statements in a folder macOS doesn't protect, such as one directly in your home folder.
+
 ### How statements find their account
 
 A statement goes to the account with the **same institution** (the name the statement is read as, for example

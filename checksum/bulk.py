@@ -2,6 +2,8 @@
 same last-4 for sub-accounts); only statements whose balances tie out are stored, and re-running is safe."""
 from __future__ import annotations
 
+import errno
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +28,16 @@ def describe(stmt: ParsedStatement) -> str:
     return f"{name} {stmt.period_start}..{stmt.period_end}"
 
 
+def _unreadable(folder: Path, e: OSError) -> str:
+    """Why a folder can't be listed. macOS privacy protection (Documents, Desktop, Downloads, cloud drives) refuses
+    with EPERM, whatever the folder's own permissions say; it's granted to the app Checksum was started from."""
+    if sys.platform == "darwin" and e.errno == errno.EPERM:
+        return (f"macOS isn't letting Checksum read {folder}. In System Settings > Privacy & Security > Files & Folders, "
+                "turn on the folder for the app you started Checksum from (Terminal, iTerm, ...), then quit and reopen "
+                "that app and start Checksum again")
+    return f"{folder} can't be read: {e.strerror or e}"
+
+
 def import_folder(store: Store, folder: Path, *, create_owner: str | None = None, dry_run: bool = False,
                   replace: bool = False) -> list[Outcome]:
     """create_owner: create an account (with that owner) for any statement that ties out but has no account yet."""
@@ -34,7 +46,11 @@ def import_folder(store: Store, folder: Path, *, create_owner: str | None = None
         raise StoreError(f"{folder} is not a folder")
     out: list[Outcome] = []
     found: list[tuple[str, ParsedStatement]] = []
-    for pdf in sorted(p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file()):
+    try:
+        pdfs = sorted(p for p in folder.iterdir() if p.suffix.lower() == ".pdf" and p.is_file())
+    except OSError as e:
+        raise StoreError(_unreadable(folder, e)) from e
+    for pdf in pdfs:
         try:
             found += [(pdf.name, s) for s in parse_pdf_all(pdf)]
         except NoParserError:

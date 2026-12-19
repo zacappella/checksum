@@ -1,5 +1,6 @@
 """Folder import, database reset, and the month review page. Synthetic statements only."""
 import contextlib
+import errno
 import io
 import os
 import tempfile
@@ -207,6 +208,19 @@ class TestImportFolderPage(WebBase):
         html = self.post("/import-folder", {"folder": str(self.pdfs), "action": "preview"}).get_data(as_text=True)
         self.assertIn("4 no account.", html)
         self.assertIn("use --create-accounts, or add one", html)
+
+    def test_a_folder_that_cant_be_read_is_explained(self):
+        def preview(code):
+            with mock.patch("pathlib.Path.iterdir", side_effect=PermissionError(code, "refused")):
+                r = self.post("/import-folder", {"folder": str(self.pdfs), "action": "preview"})
+            self.assertEqual(r.status_code, 400)
+            return r.get_data(as_text=True)
+
+        with mock.patch("checksum.bulk.sys.platform", "darwin"):
+            self.assertIn("Files &amp; Folders", preview(errno.EPERM))  # macOS privacy protection
+            self.assertIn("can&#39;t be read: refused", preview(errno.EACCES))  # ordinary permissions
+        with mock.patch("checksum.bulk.sys.platform", "linux"):
+            self.assertNotIn("System Settings", preview(errno.EPERM))
 
     def test_bad_folder_and_default(self):
         r = self.post("/import-folder", {"folder": str(self.pdfs / "nope"), "action": "preview"})
