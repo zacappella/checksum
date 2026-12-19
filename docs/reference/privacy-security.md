@@ -11,7 +11,7 @@ Checksum handles bank data, so it's built to keep it on your computer and to mak
 | Web access token and session key | `web-keys.json` in the data folder |
 | Google service-account key | Wherever `credentials_file` points; refused inside a git repository |
 | Your bank configs | `checksum/institutions/local_*.py` (git-ignored) |
-| Backups on this computer | `backups/` in the data folder (private), with `status.json` |
+| Backups on this computer | `backups/` in the data folder (private), with `status.json` and, after a failure, `backup.log` (errors and file paths, no transactions) |
 | Backups off this computer | The folder set as `[backup] offsite`, encrypted with your passphrase (kept in the OS keychain) |
 
 The data folder is created with permissions `0700` and its files `0600`. Uploaded PDFs are written to a private

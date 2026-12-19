@@ -294,6 +294,8 @@ def cmd_backup(a) -> int:
         print(f"Off-laptop copies: {offsite or 'not set up (checksum backup --offsite FOLDER)'}"
               + (f"  last: {off.get('at', 'never')}  ({len(bk.backups_in(offsite))} kept)" if offsite else ""))
         print(f"Passphrase:        {'in the keychain' if bk.get_passphrase() else 'not set (checksum backup --set-passphrase)'}")
+        if bk.log_file(home).exists():
+            print(f"Failure log:       {bk.log_file(home)}")
         for level, text in bk.health(home, offsite):
             print(f"{level.upper()}: {text}")
         return 0

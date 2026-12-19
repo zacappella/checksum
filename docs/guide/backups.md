@@ -18,7 +18,21 @@ and checked before it counts. Kept: the 5 newest (however close together), one a
 year; older ones are deleted.
 
 The [Overview](overview.md) has a **Backups** section with when each copy was last made, and *Needs attention* warns
-when there's none yet, the last one is more than two days old, the off-computer copy failed, or it isn't set up.
+when there's none yet, the last one failed or is more than two days old, the off-computer copy failed, or it isn't set
+up.
+
+### When a backup fails { #failures }
+
+The Overview shows the reason until a backup works again. Checksum tries again an hour later, or as soon as you restart
+it; `checksum backup` tries right away. If only the off-computer copy failed, the copy on this computer still counts,
+and the next try is the next daily backup.
+
+Every failure is also added to `backup.log` in the `backups/` folder, with the time, the Python version and the full
+error, so it can be looked into later. The log stays on this computer and is kept after backups work again; once it
+passes 256 KB, its oldest half is dropped.
+
+If the reason says **Python was updated or removed while Checksum was running**, restart Checksum. This happens when,
+for example, Homebrew upgrades Python while the app is open.
 
 ## A copy off this computer (Google Drive)
 
@@ -55,7 +69,7 @@ Backups need the `backup` extra: `.venv/bin/pip install -e ".[backup]"`.
 | Command | What it does |
 |---|---|
 | `checksum backup` | Back up now (local copy, plus the off-computer copy if set up) |
-| `checksum backup --status` | When each kind of copy was last made, how many are kept, whether a passphrase is set |
+| `checksum backup --status` | When each kind of copy was last made, how many are kept, whether a passphrase is set, and the failure log if there is one |
 | `checksum backup --offsite FOLDER` | Use this folder for off-computer copies (saved in `config.toml`) |
 | `checksum backup --set-passphrase` | Set the passphrase for off-computer copies (asked twice; at least 12 characters) |
 | `checksum restore FILE` | Replace the database with a backup (see below) |

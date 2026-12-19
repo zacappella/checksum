@@ -41,7 +41,7 @@ flowchart TB
 | `analytics.py` | Spending model, categories, monthly flows, recurring charges, insights |
 | `vendors.py` | Vendor-name merge suggestions (likely duplicates in the spending log), like category label review |
 | `log_export.py` | Copies the spending log kept in Checksum into a *Checksum* tab of each month's Google Sheet (the only Google write) |
-| `backup.py` | Consistent database copies, encryption (AES-256-GCM, scrypt), retention, restore, backup health |
+| `backup.py` | Consistent database copies, encryption (AES-256-GCM, scrypt), retention, restore, backup health, failure log |
 | `categories.py` | Category label normalization, merge suggestions, built-in description rules |
 | `web/__init__.py` | The Flask app: security guard, routes, theme, auto-sync, `serve` |
 | `web/charts.py` | Server-drawn SVG charts (bars, lines, sparklines, meters) |

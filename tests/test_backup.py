@@ -6,6 +6,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -96,6 +97,54 @@ class TestRun(Temp):
         self.assertTrue(bk.due(self.home, now=later))
 
 
+class TestFailures(Temp):
+    def test_a_failed_backup_is_recorded_logged_and_cleared_by_the_next(self):
+        bk.run(self.db, self.home, None)
+        worked = bk.read_status(self.home)["local"]["at"]
+        with mock.patch.object(bk, "prune", side_effect=ModuleNotFoundError("No module named 'example'")):
+            with self.assertRaises(ModuleNotFoundError):
+                bk.run(self.db, self.home, None)
+        st = bk.read_status(self.home)
+        self.assertEqual(st["local"]["at"], worked)  # the last one that worked is still known
+        self.assertIn("No module named 'example'", st["failure"]["error"])
+        level, text = bk.health(self.home, None)[0]
+        self.assertEqual(level, "bad")
+        self.assertIn("No module named 'example'", text)
+        log = bk.log_file(self.home)
+        self.assertIn(str(log), text)
+        written = log.read_text()
+        self.assertIn("backup failed: ModuleNotFoundError: No module named 'example'", written)
+        self.assertIn("Traceback (most recent call last)", written)
+        self.assertIn(f"process {os.getpid()}", written)
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        bk.run(self.db, self.home, None)
+        self.assertNotIn("failure", bk.read_status(self.home))
+        self.assertEqual(log.read_text(), written)  # kept, to look into later
+
+    def test_python_replaced_while_running_says_restart(self):
+        with mock.patch.object(bk.os, "__file__", str(self.home / "gone" / "os.py")):
+            bk.record_failure(self.home, ModuleNotFoundError("No module named '_strptime'"))
+        self.assertIn("restart Checksum", bk.health(self.home, None)[0][1])
+
+    def test_offsite_failures_are_logged(self):
+        bk.run(self.db, self.home, self.home / "gone", passphrase=PP)
+        self.assertIn("off-laptop copy failed: the off-laptop folder", bk.log_file(self.home).read_text())
+
+    def test_the_log_stays_small_and_never_raises(self):
+        log = bk.log_file(self.home)
+        log.parent.mkdir()
+        log.write_bytes(b"x" * (bk.LOG_MAX + 1))
+        bk.record_failure(self.home, ValueError("newest"))
+        self.assertLess(log.stat().st_size, bk.LOG_MAX)
+        self.assertIn("newest", log.read_text())
+        log.unlink()
+        log.mkdir()  # can't be written
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            bk.record_failure(self.home, ValueError("other"))
+        self.assertIn("Couldn't write the backup log", err.getvalue())
+        self.assertIn("other", bk.read_status(self.home)["failure"]["error"])
+
+
 class TestRestore(Temp):
     def test_restore_keeps_the_current_database(self):
         st = bk.run(self.db, self.home, self.off, passphrase=PP)
@@ -171,6 +220,38 @@ class TestOverview(WebBase):
         self.assertIn('id="backups"', html)
         self.assertIn("Off-laptop backups aren&#39;t set up", html)
         self.assertNotIn('id="backups"', self.client.get("/").get_data(as_text=True))  # off by default (tests)
+
+    def test_a_failure_shows_and_isnt_retried_on_every_page(self):
+        from checksum.web import create_app
+        from tests.test_web_store import TOKEN
+
+        def visit(client, url):
+            html = client.get(url).get_data(as_text=True)
+            for th in threading.enumerate():
+                if th.name == "checksum-backup":
+                    th.join(10)
+            return html
+
+        def new_client():
+            c = create_app(TOKEN, db_path=self.db, config_loader=lambda: self.cfg, backups=True).test_client()
+            c.get(f"/?token={TOKEN}")
+            return c
+
+        with mock.patch.object(bk, "_run", side_effect=OSError("disk trouble")) as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            client = new_client()
+            for url in ("/accounts", "/accounts", "/accounts"):
+                visit(client, url)
+            self.assertEqual(run.call_count, 1)
+            html = visit(client, "/")
+            self.assertIn("The last backup failed: OSError: disk trouble", html)
+            self.assertIn("failed just now", html)
+            with mock.patch("checksum.web.time.monotonic", return_value=time.monotonic() + 3700):
+                visit(client, "/accounts")
+            self.assertEqual(run.call_count, 2)  # an hour later
+        client = new_client()  # a restart tries again at once
+        visit(client, "/accounts")
+        self.assertNotIn("The last backup failed", visit(client, "/"))
 
 
 if __name__ == "__main__":

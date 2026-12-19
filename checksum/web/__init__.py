@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
 
 from .. import analytics
+from .. import backup as bk
 from ..bulk import import_folder
 from .. import log_export
 from ..config import ConfigError, NoSpendingLog, load_reconcile_rules, load_sheet_config, load_statements_folder
@@ -77,6 +78,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
     the Overview. `serve` turns it on; tests leave it off."""
     app = Flask(__name__)
     backup_lock = threading.Lock()
+    backup_retry: dict[str, float] = {}  # "at": when to try again after a failure (in memory: a restart tries at once)
     export_lock, export_again = threading.Lock(), threading.Event()
     pending: dict[str, tuple] = {}  # parsed statements awaiting "Import"; memory only, never written to disk
     pending_lock = threading.Lock()
@@ -97,16 +99,21 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
 
     def backup_in_background() -> None:
         """A daily backup, started by the first request after one is due; never blocks a page."""
-        from .. import backup as bk
         from ..config import load_backup_offsite
 
         home = backup_home()
-        if not bk.due(home) or not backup_lock.acquire(blocking=False):
+        if time.monotonic() < backup_retry.get("at", 0) or not bk.due(home) or not backup_lock.acquire(blocking=False):
             return
         def work():
             try:
-                bk.run(Path(db_path or default_db_path()), home, load_backup_offsite())
-            except Exception as e:  # recorded for the Overview; the app keeps working
+                try:
+                    offsite = load_backup_offsite()
+                except Exception as e:
+                    bk.record_failure(home, e)
+                    raise
+                bk.run(Path(db_path or default_db_path()), home, offsite)  # records its own failures
+            except Exception as e:  # shown on the Overview; the app keeps working
+                backup_retry["at"] = time.monotonic() + bk.RETRY_AFTER.total_seconds()
                 print(f"Backup failed: {e}", file=sys.stderr)
             finally:
                 backup_lock.release()
@@ -887,7 +894,6 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                   url_for("categories_page") + "#review", "Categories"))
         backup_state = None
         if app.config.get("CHECKSUM_BACKUPS"):
-            from .. import backup as bk
             from ..config import load_backup_offsite
 
             offsite = load_backup_offsite()

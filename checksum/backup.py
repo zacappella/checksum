@@ -12,6 +12,8 @@ review decisions, and spending-log entries) exists nowhere else.
 - The passphrase lives in the OS keychain (macOS Keychain; the Secret Service keyring on Linux), so automatic backups
   don't need you. Lose it and the off-laptop copies can't be opened: keep it in your password manager too.
 - Kept: the 5 newest copies, plus one per day for 7 days, one per week for 4 weeks and one per month for 12 months.
+- A failure is recorded in status.json (shown on the Overview until a backup works) and, with its traceback, in
+  backup.log.
 """
 from __future__ import annotations
 
@@ -20,7 +22,9 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import tempfile
+import traceback
 import zlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -32,6 +36,8 @@ KEYRING_USER = "passphrase"
 MIN_PASSPHRASE = 12
 DUE_AFTER = timedelta(hours=24)
 STALE_AFTER = timedelta(days=2)
+RETRY_AFTER = timedelta(hours=1)  # after a failed automatic backup, so a lasting problem isn't hit on every page
+LOG_MAX = 256 * 1024  # bytes; a longer log loses its oldest half
 _NAME = re.compile(r"^checksum-(\d{8}-\d{6})\.(db|ckb)$")
 
 
@@ -240,6 +246,48 @@ def _write_status(home: Path, st: dict) -> None:
     _private(f)
 
 
+def log_file(home: Path) -> Path:
+    return home / "backups" / "backup.log"
+
+
+def _reason(e: BaseException) -> str:
+    """One line for the Overview. Updating Python deletes the files a running Checksum still loads from, and the error
+    that causes (a missing standard module) doesn't say what to do about it."""
+    text = str(e) if isinstance(e, BackupError) else f"{type(e).__name__}: {e}"
+    if not Path(os.__file__).exists():
+        text += " (Python was updated or removed while Checksum was running: restart Checksum)"
+    return text
+
+
+def _log_failure(home: Path, what: str, e: BaseException, now: datetime) -> None:
+    """Append the reason, the Python in use and the traceback to backup.log. Never raises: it runs while handling
+    another error."""
+    from .paths import ensure_private_dir
+
+    try:
+        f = log_file(home)
+        ensure_private_dir(f.parent)
+        if f.exists() and f.stat().st_size > LOG_MAX:
+            f.write_bytes(f.read_bytes()[-LOG_MAX // 2:])
+        with open(f, "a", encoding="utf-8") as out:
+            _private(f)
+            out.write(f"=== {now.isoformat(timespec='seconds')} {what} failed: {_reason(e)}\n"
+                      f"Python {sys.version.split()[0]}, process {os.getpid()}, library {os.path.dirname(os.__file__)}\n"
+                      f"{''.join(traceback.format_exception(e))}\n")
+    except Exception as err:
+        print(f"Couldn't write the backup log: {err}", file=sys.stderr)
+
+
+def record_failure(home: Path, e: BaseException, now: datetime | None = None) -> None:
+    """Remember that a backup failed outright, for the Overview and the log; the next one that works clears it."""
+    now = now or _now()
+    _log_failure(home, "backup", e, now)
+    try:
+        _write_status(home, dict(read_status(home), failure=dict(at=now.isoformat(timespec="seconds"), error=_reason(e))))
+    except OSError as err:
+        print(f"Couldn't record the failed backup: {err}", file=sys.stderr)
+
+
 def due(home: Path, now: datetime | None = None) -> bool:
     last = read_status(home).get("local", {}).get("at")
     return not last or (now or _now()) - datetime.fromisoformat(last) >= DUE_AFTER
@@ -247,7 +295,16 @@ def due(home: Path, now: datetime | None = None) -> bool:
 
 def run(db_file: Path, home: Path, offsite: Path | None, passphrase: str | None = None) -> dict:
     """Make a local copy, and an encrypted off-laptop copy if a folder is set. Returns (and records) the status;
-    a failed off-laptop copy is recorded, not raised, so the local copy still counts."""
+    a failed off-laptop copy is recorded, not raised, so the local copy still counts. Any other failure is recorded
+    and raised."""
+    try:
+        return _run(db_file, home, offsite, passphrase)
+    except Exception as e:
+        record_failure(home, e)
+        raise
+
+
+def _run(db_file: Path, home: Path, offsite: Path | None, passphrase: str | None) -> dict:
     now = _now()
     st = read_status(home)
     local_dir = home / "backups"
@@ -277,9 +334,11 @@ def run(db_file: Path, home: Path, offsite: Path | None, passphrase: str | None 
             st["offsite"] = dict(configured=True, at=now.isoformat(timespec="seconds"), file=dest.name,
                                  folder=str(offsite), error=None)
         except Exception as e:  # recorded and shown on the Overview
+            _log_failure(home, "off-laptop copy", e, now)
             st["offsite"] = dict(st.get("offsite", {}), configured=True, folder=str(offsite),
-                                 error=str(e) if isinstance(e, BackupError) else f"{type(e).__name__}: {e}",
+                                 error=_reason(e),
                                  failed_at=now.isoformat(timespec="seconds"))
+    st.pop("failure", None)
     _write_status(home, st)
     return st
 
@@ -289,6 +348,8 @@ def health(home: Path, offsite: Path | None, now: datetime | None = None) -> lis
     now = now or _now()
     st = read_status(home)
     out = []
+    if st.get("failure"):
+        out.append(("bad", f"The last backup failed: {st['failure']['error']}. Details are in {log_file(home)}."))
     local = st.get("local", {}).get("at")
     if not local:
         out.append(("warn", "No backup has been made yet."))
@@ -299,7 +360,7 @@ def health(home: Path, offsite: Path | None, now: datetime | None = None) -> lis
     else:
         off = st.get("offsite", {})
         if off.get("error") and (not off.get("at") or off.get("failed_at", "") > off.get("at", "")):
-            out.append(("bad", f"The last off-laptop backup failed: {off['error']}"))
+            out.append(("bad", f"The last off-laptop backup failed: {off['error']}. Details are in {log_file(home)}."))
         elif not off.get("at"):
             out.append(("warn", "No off-laptop backup has been made yet."))
         elif now - datetime.fromisoformat(off["at"]) > STALE_AFTER:
