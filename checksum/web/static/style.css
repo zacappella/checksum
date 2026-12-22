@@ -361,7 +361,6 @@ table.yoy th, table.yoy td { white-space: nowrap; }
 details.ycat[open] { overflow-x: auto; }
 .pill.src { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); font-weight: 600; display: inline-block; margin-bottom: .3rem; }
 /* spending log */
-.stepper input[type=month] { width: auto; }
 .issue .add-check { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; margin: .2rem 0 .4rem; }
 #add-all { margin: .2rem 0 .8rem; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }

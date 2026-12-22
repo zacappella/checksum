@@ -50,6 +50,27 @@ class TestStore(LogBase):
         self.assertIn('#add">Cash lunch</a>', rec)  # log rows link to their entry
 
 
+class TestMonthMenu(LogBase):
+    def menu(self, **q):
+        return self.get("/log", **q)[1].split('<select name="month"')[1].split("</select>")[0]
+
+    def test_every_month_with_data_and_the_one_shown(self):
+        self.add(date="2025-11-05")  # an entry from before the statements, which start in July 2026
+        menu = self.menu(month="2026-05")
+        self.assertIn('<option value="2026-05" selected>May 2026</option>', menu)  # nothing in it, but between others
+        self.assertEqual(menu.count(" selected"), 1)
+        for m in ("2025-11", "2026-07", date.today().strftime("%Y-%m")):
+            self.assertIn(f'value="{m}"', menu)
+        self.assertNotIn('value="2025-10"', menu)
+        self.assertLess(menu.index('label="2026"'), menu.index('label="2025"'))  # newest first
+        self.assertIn('value="2025-10" selected', self.menu(month="2025-10"))  # reached with the arrow
+
+    def test_same_menu_as_cash_flow(self):
+        flow = self.get("/cashflow", month="2026-08")[1].split('<select name="month"')[1].split("</select>")[0]
+        self.assertIn('<option value="2026-08" selected>August 2026</option>', flow)
+        self.assertIn('<option value="2026-08" selected>August 2026</option>', self.menu(month="2026-08"))
+
+
 class TestGuardrails(LogBase):
     def test_known_category_and_spelling_variants(self):
         r = self.add(category="groceries")

@@ -350,6 +350,13 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         y, mo = m.split("-")
         return f"{calendar.month_name[int(mo)]} {y}"
 
+    def month_menu(months) -> list[tuple[str, list[str]]]:
+        """Months grouped by year, newest first, for the month menus (_months.html)."""
+        years: dict[str, list[str]] = {}
+        for m in sorted(set(months), reverse=True):
+            years.setdefault(m[:4], []).append(m)
+        return list(years.items())
+
     def month_label(m: str, months: list[str]) -> str:
         y, mo = m.split("-")
         multi_year = len({x[:4] for x in months}) > 1
@@ -512,7 +519,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                    coverage=round(sum(f.categorized for f in fl) * 100 / tot["spending"]) if tot["spending"] > 0 else 100,
                    any_partial=any(a.flows[m].partial for m in shown), categories=category_choices(a),
                    opened=args.get("open"), merchants=merchant_counts(a), sources=SOURCES, title=analytics.title,
-                   month_name=month_name, month_options=[(y, [m for m in reversed(a.months) if m[:4] == y]) for y in years])
+                   month_name=month_name, month_options=month_menu(a.months))
         ctx.update(ctx_buckets)
         check = analytics.balance_check(a, ms)
         ctx.update(check=check, check_left_out=[month_name(m) for m in ms if a.flows[m].provisional] if check else [],
@@ -1474,7 +1481,6 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         st = store()
         a = analysis()
         entries_all = st.log_entries()
-        months_with = sorted({e["entry_date"][:7] for e in entries_all} | ({date.today().strftime("%Y-%m")}))
         month = (request.args.get("month") or (bill_state or {}).get("month") or (form or {}).get("date", "")[:7]
                  or date.today().strftime("%Y-%m"))
         if not re.fullmatch(r"\d{4}-\d{2}", month):
@@ -1505,11 +1511,16 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
         y, m_ = map(int, month.split("-"))
         prev_m = f"{y - (m_ == 1)}-{12 if m_ == 1 else m_ - 1:02d}"
         next_m = f"{y + (m_ == 12)}-{1 if m_ == 12 else m_ + 1:02d}"
+        # The menu: every month from the first with statements, log entries or a spreadsheet tab to the current one (or
+        # the last with any), plus the one shown, which the arrows can take past either end.
+        known = {date.today().strftime("%Y-%m"), *a.months, *(e["entry_date"][:7] for e in entries_all),
+                 *(f"{r['year']:04d}-{r['month']:02d}" for r in st.conn.execute("SELECT year, month FROM sheet_tabs"))}
+        choices = {*analytics.month_range(min(known), max(known)), month}
         return render_template("log.html", month=month, month_name=month_name, prev_m=prev_m, next_m=next_m,
                                entries=entries, form=form, problem=problem, guardrail=guardrail, saved=saved,
                                edit_id=edit_id, categories=known_categories(a), inbox=inbox,
                                vendors=sorted(known_vendors(a).values(), key=str.lower),
-                               started=st.setting("log_started"), months_with=months_with,
+                               started=st.setting("log_started"), month_options=month_menu(choices),
                                sheet_tabs=sorted({r["tab"] for r in tab_rows}), sheet_count=len(tab_rows),
                                total_out=-sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] < 0),
                                total_in=sum(x["e"]["amount_cents"] for x in entries if x["e"]["amount_cents"] > 0),

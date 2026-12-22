@@ -16,7 +16,8 @@ confirmation above it says what was saved. Each month's entries are listed with 
 against your statements found: **matched** (to which charge, and the charged amount when it differs from what you
 logged), **no statement charge** (cash, or an account that isn't imported), or **waiting for statements** for a month
 the statements don't reach yet. *Edit* and *Delete* are on each
-row; the arrows at the top go to other months.
+row. The menu at the top jumps to any month, as on [Cash flow](cash-flow.md); the arrows beside it go one month
+back or forward.
 
 **Vendor guardrails** keep the same store from being logged under different names:
 

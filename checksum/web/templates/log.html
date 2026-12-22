@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Spending log {{ month_name(month) }} &middot; Checksum{% endblock %}
 {% block main %}
+{% from "_months.html" import month_select %}
 <div class="page-head"><div><p class="eyebrow">What you spent, as you spend it</p><h1>Spending log <span class="muted-h">{{ month_name(month) }}</span></h1></div>
 <div class="period"><div class="stepper">
   <a class="step" href="{{ url_for('log_page', month=prev_m) }}" aria-label="Previous month" title="Previous month">&lsaquo;</a>
   <form class="pick" method="get" action="{{ url_for('log_page') }}">
-    <input type="month" name="month" value="{{ month }}" aria-label="Month">
+    {{ month_select(month_options, month, month_name) }}
     <button type="submit" class="secondary">Show</button>
   </form>
   <a class="step" href="{{ url_for('log_page', month=next_m) }}" aria-label="Next month" title="Next month">&rsaquo;</a>

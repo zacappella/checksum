@@ -2,6 +2,7 @@
 {% block title %}Cash flow{% if heading %} {{ heading }}{% endif %} &middot; Checksum{% endblock %}
 {% block main %}
 {% from "_charges.html" import charges with context %}
+{% from "_months.html" import month_select %}
 <div class="page-head"><div><p class="eyebrow">Money in, money out</p><h1>Cash flow{% if heading %} <span class="muted-h">{{ heading }}</span>{% endif %}</h1></div>
 {% if not empty %}
 <div class="period">
@@ -18,7 +19,7 @@
   <form class="pick" method="get" action="{{ url_for('cashflow') }}">
     <input type="hidden" name="view" value="range"><input type="hidden" name="span" value="custom">
     {% for fld, sel in (("from", ms[0]), ("to", ms[-1])) %}
-    <select name="{{ fld }}" aria-label="{{ fld | capitalize }}">{% for y, ms_ in month_options %}<optgroup label="{{ y }}">{% for m in ms_ %}<option value="{{ m }}"{{ " selected" if m == sel }}>{{ month_name(m) }}</option>{% endfor %}</optgroup>{% endfor %}</select>{% if fld == "from" %}<span class="muted">to</span>{% endif %}
+    {{ month_select(month_options, sel, month_name, fld, fld | capitalize) }}{% if fld == "from" %}<span class="muted">to</span>{% endif %}
     {% endfor %}
     <button type="submit" class="secondary">Show</button>
   </form>
@@ -29,7 +30,7 @@
       {% if view == "year" %}<input type="hidden" name="view" value="year">
       <select name="year" aria-label="Year">{% for y in years %}<option{{ " selected" if y == year }}>{{ y }}</option>{% endfor %}</select>
       {% else %}
-      <select name="month" aria-label="Month">{% for y, ms_ in month_options %}<optgroup label="{{ y }}">{% for m in ms_ %}<option value="{{ m }}"{{ " selected" if m == month }}>{{ month_name(m) }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+      {{ month_select(month_options, month, month_name) }}
       {% endif %}
       <button type="submit" class="secondary">Show</button>
     </form>

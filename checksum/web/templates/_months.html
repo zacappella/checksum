@@ -1,0 +1,4 @@
+{# A menu of months grouped by year, newest first. options: [(year, [months])] from month_menu(). #}
+{% macro month_select(options, selected, month_name, name="month", label="Month") -%}
+<select name="{{ name }}" aria-label="{{ label }}">{% for y, ms in options %}<optgroup label="{{ y }}">{% for m in ms %}<option value="{{ m }}"{{ " selected" if m == selected }}>{{ month_name(m) }}</option>{% endfor %}</optgroup>{% endfor %}</select>
+{%- endmacro %}
