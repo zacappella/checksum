@@ -55,6 +55,10 @@ PAGES = [
     ("issues", "/sheet/issues", 1500),
     ("accounts", "/accounts", 1250),
     ("import", "/import-folder", 1500),
+    # The README's: just the top of a page, so they stay readable at GitHub's width.
+    ("readme-cashflow", "/cashflow?view=year", 1010),
+    ("readme-trends", "/trends", 1010),
+    ("readme-insights", "/insights", 1010),
 ]
 SCHEMES = (("light", ""), ("dark", "-dark"))
 

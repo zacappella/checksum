@@ -2,7 +2,8 @@
 
 ## Requirements
 
-- macOS or Linux (for example Ubuntu) with **Python 3.11 or newer**.
+- macOS or Linux (for example Ubuntu) with **Python 3.11 or newer**. Check with `python3 --version`: the one that
+  comes with macOS is older, so install a newer one there (`brew install python`).
 - Statement PDFs downloaded from your bank's website (text PDFs; scanned images aren't supported).
 - Optionally, a monthly spending spreadsheet (CSV files, or a Google Drive folder).
 
@@ -17,7 +18,7 @@ sudo apt install python3-venv git
 Then, on any system:
 
 ```bash
-git clone <your copy of the repository> checksum
+git clone https://github.com/zacappella/checksum.git
 cd checksum
 python3 -m venv .venv
 .venv/bin/pip install -e .

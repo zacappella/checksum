@@ -60,7 +60,7 @@ refuses to write into your real data folder.
 The script serves the demo folder on a temporary local port and photographs each page with headless Chrome or Chromium
 (found in the usual place on macOS, or on the `PATH` on Linux as `google-chrome` or `chromium`; set `CHECKSUM_CHROME`
 to use another) using a throwaway profile, **in both themes**: `<name>.png` (light) and `<name>-dark.png` (dark). `--only overview cashflow`
-retakes just those. The list of pages and their heights is at the top of the script. **Only ever take screenshots from
+retakes just those. The `readme-` ones show only the top of a page, for the README. The list of pages and their heights is at the top of the script. **Only ever take screenshots from
 demo data.**
 
 In the Markdown, always reference both, so readers see the one matching their theme:

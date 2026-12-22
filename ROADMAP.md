@@ -1,6 +1,6 @@
 # Roadmap: Checksum (personal finance verifier)
 
-_Last updated: 2026-12-12. Update this file at the end of every session._
+_Last updated: 2026-12-22. Update this file at the end of every session._
 _Claude Code works directly in this repository; start a session by asking it to continue from ROADMAP.md._
 
 ## Goal
@@ -124,6 +124,7 @@ For the user (in the app, not code):
 - **D1. Allow local JavaScript?** Current: no (see Decisions: Client-side code). Middle ground if revisited: keep the ban on outside libraries/CDNs, but allow JS files served by the app itself (`script-src 'self'`, libraries vendored at pinned versions, no inline scripts), as progressive enhancement: every page must still work without JS. Would buy: interactive charts (zoom, series toggles), instant what-if sliders, filtering and review decisions without page reloads. Costs: more code and dependency updates to track, some tests need a real browser, slightly larger attack surface. Trigger: server-drawn charts or form-based what-if feel too limited in practice.
 
 ## Session log
+- 2026-12-22: Apple Cash transfers that arrive less a fee, no more guessed Apple Cash categories, and the other side of a labelled transfer suggested. The Spending log has the same month menu as Cash flow. The repository is public: README rewritten, MIT license, personal details removed. 462 tests.
 - 2026-12-19: An unreadable statements folder (macOS privacy protection) is explained instead of crashing; failed backups show on the Overview, go to `backup.log` and are retried hourly. Planned budgets. 447 tests.
 - 2026-12-12: Off-computer backups set up (Google Drive, verified). Spending log in Checksum with category guardrails, a Google Sheets inbox and Add to log. 418 tests.
 - 2026-11-28: Planned bringing the spending log into Checksum (Sheets as a fallback inbox); built backups and recovery first (local + encrypted off-computer copies, restore, Overview health). 409 tests.

@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "checksum"
 version = "0.1.0"
-description = "Local-first personal finance verifier: reconciles a Google Sheets spending log against real bank data."
+description = "A private finance app that runs on your own computer: imports bank statements, checks them to the cent, and shows where your money goes."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"  # tomllib (config.toml)
 dependencies = ["pdfplumber>=0.11", "flask>=3.0"]
 
