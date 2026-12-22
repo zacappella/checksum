@@ -95,8 +95,8 @@ every figure.
 
 ## How it was built
 
-I built Checksum with [Claude Code](https://claude.com/claude-code), which wrote most of the code; its commits are
-marked. I decided what the app should do and how it should behave, used it on my own finances, and turned what looked
+I built Checksum with [Claude Code](https://claude.com/claude-code), which wrote most of the code, as most of the
+commits note. I decided what the app should do and how it should behave, used it on my own finances, and turned what looked
 wrong into the next change. The [roadmap](ROADMAP.md) records those decisions and the reasons for them.
 
 ## Documentation
