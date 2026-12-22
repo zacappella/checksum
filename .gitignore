@@ -39,3 +39,6 @@ site/
 
 # Screenshots made for review, not docs
 review/
+
+# Private notes: the real figures behind ROADMAP.md
+*.local.md
