@@ -101,6 +101,8 @@ wrong into the next change. The [roadmap](ROADMAP.md) records those decisions an
 
 ## Documentation
 
+Read it at **[zacappella.github.io/checksum](https://zacappella.github.io/checksum/)**, or here:
+
 - [Getting started](docs/getting-started.md)
 - Reference: [command line](docs/reference/cli.md) · [configuration](docs/reference/configuration.md) ·
   [bank configs](docs/reference/institutions.md)

@@ -79,8 +79,11 @@ The documentation is Markdown in `docs/`, built with [Zensical](https://zensical
 ```bash
 .venv/bin/zensical serve                 # live preview at http://localhost:8000/checksum/, rebuilds on every edit
 .venv/bin/python scripts/docs_check.py   # check the docs build (strict), without touching site/
-.venv/bin/zensical build                 # publish: static site in site/ (git-ignored)
 ```
+
+**Publishing is automatic.** Pushing a documentation change to `main` rebuilds
+<https://zacappella.github.io/checksum/> within a few minutes (`.github/workflows/docs.yml`). The build is strict, so a
+broken page stops the publish and the last good site stays up.
 
 `zensical serve` builds into and serves from `site/`, so keep a preview running while you work and **don't delete or
 rebuild `site/` underneath it**: that's what breaks a running preview. To check that the docs build, use

@@ -5,8 +5,8 @@
 
 [project]
 site_name = "Checksum"
-site_description = "A local-only app that checks a household spending log against real bank statements."
-site_url = "https://example.invalid/checksum/"
+site_description = "A private finance app that runs on your own computer: imports bank statements, checks them to the cent, and shows where your money goes."
+site_url = "https://zacappella.github.io/checksum/"
 docs_dir = "docs"
 site_dir = "site"
 copyright = "Checksum documentation. Screenshots use fictional demo data."
