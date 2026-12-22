@@ -31,6 +31,8 @@ Each item links to the page where you resolve it:
 - **Ideas for spending less**, with their estimated yearly value, from [Insights](insights.md).
 - **Backups**: none made yet, the last one failed (with the reason) or is more than two days old, the off-computer copy failed or isn't set up
   ([Backups and recovery](backups.md)). The Overview also has a *Backups* section with when each copy was last made.
+- **Other side of a transfer**: Apple Cash lines that look like the other half of one you labelled, on
+  [Categories](categories.md#other-side).
 - **Category labels to review**: likely duplicates and one-off labels, on [Categories](categories.md#labels-to-review).
 
 When nothing is waiting, the list is replaced by *Nothing needs your attention*.

@@ -33,7 +33,8 @@ In order of priority:
 3. **The spending log**: the category of the log entry it was matched to (see [Anomalies](anomalies.md#what-gets-matched-briefly)).
 4. **Learned**: the category most often used for the same merchant's matched transactions in the same direction:
    a deposit only learns from deposits, a charge only from charges (so money you receive through a payment app
-   doesn't take the category of what you paid through it).
+   doesn't take the category of what you paid through it). Apple Cash is never learned from: each payment can be for
+   something different, so one you haven't labelled or logged stays uncategorized.
 5. **Rules**: words in the statement description that identify common kinds of merchant (see below).
 6. Otherwise **Uncategorized**.
 
@@ -60,6 +61,12 @@ decisions**, each with **Undo**. Labels that mean *Not spending* (Savings, Trans
 since merging them changes nothing.
 
 The Overview's *Needs attention* list shows how many labels are waiting.
+
+## Other side of a transfer? { #other-side }
+
+Shown when you labelled an Apple Cash line as a transfer and a line going the other way in another account, for about
+the same amount, still counts. **Label it Transfer** leaves it out too; if it was something else, give it its own
+category and it isn't suggested again. See [Apple Cash](cash-flow.md#apple-cash).
 
 ## Vendors to review { #vendors }
 

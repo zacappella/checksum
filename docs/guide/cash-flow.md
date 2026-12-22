@@ -17,6 +17,18 @@ the previous or next month (or year), and the menu jumps to any of them.
   are left out.
 - A merchant you categorize as **Not spending** is left out entirely.
 
+### Apple Cash { #apple-cash }
+
+Money you send between two of your imported accounts with Apple Cash is left out like any other transfer when the same
+amount leaves one and reaches the other within four days. An **instant transfer** arrives less Apple's fee (1.7%, at
+least $0.25 and at most $25; 1.5% up to $15 before February 18, 2026), so a deposit short by that fee counts as the
+same transfer. Only the fee is spending: send $400.00, receive $393.20, and $6.80 is listed under *Fees*.
+
+Anything else sent with Apple Cash is an ordinary payment, and a deposit with no match is money in until you label it.
+When you label one side *Transfer* (or *Not spending*) and a line in another account looks like the other side (within
+four days and 5%), Checksum shows it under **Other side of a transfer?** on
+[Categories](categories.md#other-side). It isn't changed until you say so.
+
 ## Saved { #saved }
 
 **Saved** is money in minus spending: everything left over in the month, wherever it ended up. A month where

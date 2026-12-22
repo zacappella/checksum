@@ -13,6 +13,30 @@
 </div>
 <datalist id="cat-choices">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
 
+{% if other_sides %}
+<h2 id="transfers">Other side of a transfer?</h2>
+<p class="muted">You labelled one Apple Cash line as a transfer, and this one goes the other way in another account for
+   about the same amount, but it still counts. If it's the same money, <strong>label it too</strong>. If not, give it
+   its own category and it won't be suggested again.</p>
+<table class="txns">
+  <thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="num">Amount</th><th>Category</th></tr></thead>
+  <tbody>{% for mine, t in other_sides %}<tr>
+    <td class="nowrap">{{ t.posted }}</td>
+    <td>{{ t.description }}<br><span class="muted small">other side of {{ mine.amount_cents | flow }} on {{ mine.posted }}, {{ mine.account }}</span></td>
+    <td class="muted">{{ t.account }}</td>
+    <td class="num {{ 'out' if t.amount_cents < 0 else 'in' }}">{{ t.amount_cents | flow }}</td>
+    <td><form method="post" action="{{ url_for('txn_category') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="txn" value="{{ t.id }}"><input type="hidden" name="category" value="{{ mine.category }}">
+      <button type="submit">Label it {{ mine.category }}</button></form>
+    <form class="cat-form" method="post" action="{{ url_for('txn_category') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="txn" value="{{ t.id }}">
+      <input name="category" list="cat-choices" required maxlength="40" placeholder="Something else" aria-label="Category for {{ t.description }} on {{ t.posted }}">
+      <button type="submit" class="secondary">Set</button></form></td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+
 {% if suggestions %}
 <h2 id="review">Labels to review</h2>
 <p class="muted">Likely duplicates and labels used only once. <strong>Merge</strong> counts every row, charge and chart

@@ -43,6 +43,19 @@ DEFAULT_TRANSFER_PATTERNS = (
 DEFAULT_IGNORE_PATTERNS = (r"^dividend deposit\b",)
 REVERSAL = "reversed charge (refund of the same amount)"
 
+# Apple Cash: each payment can be for something different, and an instant transfer to a bank arrives less its fee.
+APPLE_CASH = re.compile(r"\bapple ?cash\b", re.I)
+INSTANT_FEES = ((0.017, 25, 2500), (0.015, 25, 1500))  # (rate, minimum, maximum) in cents: from 2026-02-18, and before
+
+
+def is_apple_cash(text: str) -> bool:
+    return bool(APPLE_CASH.search(text or ""))
+
+
+def is_instant_fee(sent: int, fee: int) -> bool:
+    """Whether `fee` is what an instant transfer of `sent` costs (both positive cents), give or take a cent."""
+    return fee > 0 and any(abs(fee - min(max(sent * rate, low), high)) <= 1 for rate, low, high in INSTANT_FEES)
+
 
 @dataclass(frozen=True)
 class SheetRow:
@@ -160,10 +173,12 @@ def _cost(s: SheetRow, b: BankRow) -> int | None:
     return off if off <= MONTHLY_SLACK else None
 
 
-def classify_bank(bank: list[BankRow], rules: Rules, partners: dict[str, str] | None = None) -> dict[str, str]:
+def classify_bank(bank: list[BankRow], rules: Rules, partners: dict[str, str] | None = None,
+                  fees: dict[str, int] | None = None) -> dict[str, str]:
     """Bank keys that aren't expected in the sheet, with the reason. `partners` (filled in if given) maps each leg of
-    a reversed charge to the other leg."""
+    a reversed charge to the other leg; `fees` maps a deposit that arrived less an instant-transfer fee to that fee."""
     why: dict[str, str] = {}
+    fees = {} if fees is None else fees
     partners = {} if partners is None else partners
     for b in bank:
         if any(p.search(b.description) for p in rules._ignore):
@@ -193,6 +208,19 @@ def classify_bank(bank: list[BankRow], rules: Rules, partners: dict[str, str] | 
         why.setdefault(b.key, f"transfer from {o.account}")
         why.setdefault(o.key, f"transfer to {b.account}")
         used |= {b.key, o.key}
+    # Apple Cash sent from one account and cashed out to another with an instant transfer: the deposit is short by the
+    # fee. Only after every exact pair is taken.
+    cash = [b for b in bank if b.key not in why and is_apple_cash(b.description)]
+    short = [(abs((b.posted - o.posted).days), b.posted, b.id, o.id, b, o) for b in cash if b.amount_cents > 0
+             for o in cash if o.amount_cents < 0 and o.account_id != b.account_id
+             and abs((b.posted - o.posted).days) <= PAIR_DAYS
+             and is_instant_fee(-o.amount_cents, -o.amount_cents - b.amount_cents)]
+    for *_, b, o in sorted(short, key=lambda p: p[:4]):
+        if b.key in why or o.key in why:
+            continue
+        fees[b.key] = -o.amount_cents - b.amount_cents
+        why[b.key] = f"transfer from {o.account}, less the ${fees[b.key] / 100:,.2f} instant-transfer fee"
+        why[o.key] = f"transfer to {b.account}"
     for b in bank:
         if b.key not in why and any(p.search(b.description) for p in rules._transfer):
             why[b.key] = "transfer or card payment (by description)"

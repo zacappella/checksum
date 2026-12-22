@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from .categories import NOT_SPENDING_LABELS as NOT_SPENDING, UNCATEGORIZED, Categorizer, is_savings, not_spending
-from .reconcile import BankRow, Rules, classify_bank, reconcile
+from .reconcile import PAIR_DAYS, BankRow, Rules, classify_bank, is_apple_cash, reconcile
 
 PARTIAL_MIN_MONTHLY = 5000  # an account spending less than this a month on average can't make a month "partial"
 COVERAGE_FOR_BASELINE = 0.7  # a month only counts toward "typical" if this share of its spending has a category
@@ -128,6 +128,7 @@ class Txn:
     sheet_links: list = field(default_factory=list)  # spending-log rows this charge matched: (vendor, category, monthly?)
     label: str | None = None  # your name for the recurring charge it belongs to
     row_hash: str = ""
+    fee_cents: int = 0  # a transfer that arrived less an instant-transfer fee: the fee, which counts as spending
 
     @property
     def month(self) -> str:
@@ -233,6 +234,7 @@ class Analysis:
     provisional_rows: dict[str, list] = field(default_factory=dict)  # month -> spending-log rows behind its figures
     covered_until: date | None = None
     categorizer: Categorizer = field(default_factory=Categorizer)
+    fee_category: str = "Fees"  # where instant-transfer fees count
 
     @property
     def categories(self) -> list[str]:
@@ -272,7 +274,8 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
     cz = categorizer or Categorizer()
     rows = [BankRow(f"{r['account_id']}|{r['id']}", r["id"], r["account_id"], r["account"], r["posted"],
                     r["amount_cents"], r["description"]) for r in bank_rows]
-    excluded = classify_bank(rows, rules)
+    fees: dict[str, int] = {}
+    excluded = classify_bank(rows, rules, fees=fees)
     kinds = {r["account_id"]: r["kind"] for r in bank_rows}
     txns = []
     for r, b in zip(bank_rows, rows):
@@ -284,7 +287,7 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
             flow = "income" if kinds[r["account_id"]] == "bank" else "refund"
         txns.append(Txn(r["id"], r["account_id"], r["account"], r["kind"], r["posted"], r["amount_cents"],
                         r["description"], merchant_key(r["description"]), flow, excluded_why=excluded.get(b.key, ""),
-                        row_hash=r.get("row_hash", "")))
+                        row_hash=r.get("row_hash", ""), fee_cents=fees.get(b.key, 0)))
 
     # Categories: this transaction's > its merchant's (both yours) > the matched spending-log row's > learned from the
     # same merchant > a description rule. All normalized, so spelling variants count as one category.
@@ -300,10 +303,11 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
                     if m.sheet.category:
                         t.category, t.category_source = cz.canonical(m.sheet.category), "sheet"
     # Learned per direction: what you pay a merchant for says nothing about money it sends you (a payment app, a
-    # refund), so money in only learns from money in, and money out from money out.
+    # refund), so money in only learns from money in, and money out from money out. Apple Cash never learns: each
+    # payment can be for something different, so one's category says nothing about the next.
     learned: dict[tuple[str, bool], Counter] = defaultdict(Counter)
     for t in txns:
-        if t.category_source == "sheet":
+        if t.category_source == "sheet" and not is_apple_cash(t.description):
             learned[(t.merchant, t.amount_cents > 0)][t.category] += 1
     for t in txns:
         own = (txn_categories or {}).get((t.account_id, t.row_hash))
@@ -356,6 +360,13 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
             f.by_category[t.category] = f.by_category.get(t.category, 0) - t.amount_cents
             if t.category != UNCATEGORIZED:
                 f.categorized -= t.amount_cents
+    fee_category = cz.builtin("Fees")
+    for t in txns:
+        if t.fee_cents:
+            f = flows[t.month]
+            f.spending += t.fee_cents
+            f.by_category[fee_category] = f.by_category.get(fee_category, 0) + t.fee_cents
+            f.categorized += t.fee_cents
 
     # In-progress months: figures from the spending log instead (statement transactions there are a fraction at most).
     provisional_rows: dict[str, list] = {}
@@ -411,7 +422,34 @@ def build(bank_rows: list[dict], statements: list[dict], sheet=None, bank_for_sh
         kinds_by_name[s["account"]] = s["kind"]
 
     return Analysis(txns, months, flows, dict(balances), kinds_by_name, find_recurring(counted, recurring_names),
-                    provisional_rows, covered_until, cz)
+                    provisional_rows, covered_until, cz, fee_category)
+
+
+OTHER_SIDE_WITHIN = 0.05  # the other side of an Apple Cash transfer: amounts at most this far apart
+
+
+def other_sides(a: Analysis) -> list[tuple[Txn, Txn]]:
+    """(a line you labelled as a transfer, the line that looks like its other side): Apple Cash lines going opposite
+    ways in two accounts, within 4 days and 5%, where the second still counts and has no category you set. The amounts
+    don't prove it, so these are only suggested. Closest first, each line used once."""
+    cash = [t for t in a.txns if is_apple_cash(t.description)]
+    mine = [t for t in cash if t.flow == "excluded" and t.excluded_why.startswith("category")
+            and t.category_source in ("txn", "yours")]
+    rest = [t for t in cash if t.flow != "excluded" and t.category_source not in ("txn", "yours")]
+    found = []
+    for t in mine:
+        for o in rest:
+            gap, size = abs((t.posted - o.posted).days), max(abs(t.amount_cents), abs(o.amount_cents))
+            off = abs(t.amount_cents + o.amount_cents)
+            if (t.account_id != o.account_id and (t.amount_cents < 0) != (o.amount_cents < 0) and gap <= PAIR_DAYS
+                    and off <= OTHER_SIDE_WITHIN * size):
+                found.append((off, gap, t.id, o.id, t, o))
+    out, used = [], set()
+    for *_, t, o in sorted(found, key=lambda x: x[:4]):
+        if not used & {t.id, o.id}:
+            used |= {t.id, o.id}
+            out.append((t, o))
+    return sorted(out, key=lambda p: p[1].posted, reverse=True)
 
 
 def find_recurring(txns: list[Txn], names: list[tuple[str, int | None, str]] | None = None) -> list[Recurring]:
@@ -626,7 +664,7 @@ def balance_check(a: Analysis, months: list[str]) -> BalanceCheck | None:
         if why.startswith("ignored by rule"):
             interest += t.amount_cents
         elif why.startswith(("transfer from", "transfer to", "reversed", "reversal")):
-            in_transit += t.amount_cents
+            in_transit += t.amount_cents + t.fee_cents  # the fee is in spending, so `saved` already has it
         else:
             outside += t.amount_cents
             outside_txns.append(t)

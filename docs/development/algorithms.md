@@ -21,6 +21,9 @@ All synced spending-log months are matched together against the transactions aro
     - descriptions matching `ignore_patterns` (dividends by default);
     - **transfer pairs**: a positive and a negative amount of the same size in two different accounts within 4 days
       (closest first);
+    - **Apple Cash less a fee**, after every exact pair: two lines containing `Apple Cash` in different accounts within
+      4 days, where the deposit is short by an instant-transfer fee (1.7%, $0.25 to $25, or the earlier 1.5%, $0.25 to
+      $15; give or take a cent);
     - **reversals**: the same on one account, when the descriptions share a merchant word; if one side ends up matched
       to a sheet row, the other side becomes a finding (a logged purchase needs its refund logged too);
     - descriptions matching `transfer_patterns`.
@@ -49,13 +52,18 @@ account and row hash).
 
 - Transactions set aside by the rules above (plus anything categorized *Not spending*, *Transfer*, *Savings* and
   similar) are excluded.
+- An instant-transfer fee found that way is spending in the month of the deposit, under your category for *Fees*. The
+  two lines stay excluded.
 - Negative amounts are spending; positive amounts are income on a bank account and refunds on a card.
 - **Category** priority: yours for the transaction > yours for the merchant > the matched sheet row's > learned (the
-  most common category among the merchant's sheet-matched transactions with the same sign) > description rules > Uncategorized. Positive
+  most common category among the merchant's sheet-matched transactions with the same sign; never for Apple Cash) > description rules > Uncategorized. Positive
   amounts on a bank account take a rule's category only when it's *Not spending*; otherwise, with no category, they're
   *Income*. See [Categories](#categories) for normalization and rules. A category you set (on the transaction or
   its merchant) that isn't *Not spending* brings back a transaction set aside only by `transfer_patterns` (by
   description); transfer pairs and reversals stay set aside.
+- **Other side of a transfer** (`other_sides`): for each Apple Cash line excluded by a category you set, the closest
+  counted Apple Cash line without one, opposite in sign, in another account, within 4 days and 5% of the larger
+  amount. Only suggested.
 - **Merchant key**: one name for every charge from one store, whatever the card network prints after the name.
   Leading `ACH`/`POS`/`Debit Card Purchase` and similar words, payment-processor prefixes (`SQ *`, `TST*`, `MED*`,
   ...) and leading store codes (more digits than letters) are removed. The key is then the next word plus at most one
@@ -86,7 +94,7 @@ account and row hash).
 - **Saved vs your balances** (`balance_check`), over the months that have statements: every transaction is counted
   (income, spending, refund) or excluded, so `saved + Σ excluded = Σ all amounts = Δ bank balances + Δ card balances
   paid down`, exactly. Excluded amounts are split by reason: *ignored by rule* (interest, dividends), transfer pairs
-  and reversals (whose other side falls outside the months), and the rest (category *Not spending*/*Transfer*/savings,
+  and reversals (whose other side falls outside the months; an instant-transfer fee is already in *saved*), and the rest (category *Not spending*/*Transfer*/savings,
   card payments by description), listed per merchant as money to or from accounts that aren't imported.
 - **Partial month**: an account with statements whose periods don't cover every day of the month, counting only
   accounts that average at least $50 of spending a month.

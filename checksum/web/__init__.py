@@ -41,7 +41,7 @@ from ..models import ParsedStatement
 from ..money import fmt_cents
 from ..paths import data_dir, ensure_private_dir
 from ..paths import db_path as default_db_path
-from ..reconcile import reconcile
+from ..reconcile import is_apple_cash, reconcile
 from ..sheets import SourceError, build_source, sync_sheet
 from ..store import (BUCKET_COLORS, ISSUE_STATUSES, KINDS, OWNERS, AlreadyImported, ImportRejected, Store, StoreError,
                      suggest_account)
@@ -609,6 +609,7 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                                unc=unc[:25], unc_total=-sum(t.amount_cents for t in unc), unc_count=len(unc),
                                repeat_merchants=by_merchant, ruled=ruled, ruled_total=-sum(t.amount_cents for t in ruled),
                                yours=yours, categories=category_choices(a), months=len(recent),
+                               other_sides=analytics.other_sides(a),
                                **vendor_review())
 
     @app.post("/categories/buckets")
@@ -713,10 +714,14 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             txn_id = int(request.form.get("txn", ""))
         except ValueError:
             abort(400, "Unknown transaction.")
+        category = request.form.get("category", "")
         try:
-            store().set_txn_category(txn_id, request.form.get("category", ""))
+            store().set_txn_category(txn_id, category)
         except StoreError as e:
             return error_page(str(e), 400)
+        if analytics.not_spending(category):  # one side of an Apple Cash transfer: show what looks like the other
+            if any(t.id == txn_id for t, _ in analytics.other_sides(analysis())):
+                return redirect(url_for("categories_page") + "#transfers")
         return redirect(safe_back(request.form.get("next"), url_for("categories_page")))
 
     @app.post("/merchants/category")
@@ -888,6 +893,10 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
                 attention.append(("info", f"{len(ideas)} idea(s) for spending less" +
                                   (f", worth about {charts.money(saving)} a year." if saving else "."),
                                   url_for("insights_page"), "Insights"))
+            sides = analytics.other_sides(a)
+            if sides:
+                attention.append(("info", f"{len(sides)} Apple Cash line(s) that look like the other side of a transfer you "
+                                          "labelled.", url_for("categories_page") + "#transfers", "Review"))
             labels = a.categorizer.suggestions()
             if labels:
                 attention.append(("info", f"{len(labels)} category label(s) that may be duplicates or one-offs.",
@@ -1208,11 +1217,14 @@ def create_app(token: str | None = None, *, max_mb: int = 25, db_path=None, sour
             v = name(r["vendor"] or "")
             if analytics.merchant_key(v) == key or label_key(v) == label_key(vendor):
                 seen[a.categorizer.canonical(r["category"])] += 1
-        if seen:
+        varies = is_apple_cash(vendor)  # each payment can be for something different: only a category you set applies
+        if seen and not varies:
             return seen.most_common(1)[0][0], "what you logged for it before"
         mine = st.merchant_categories().get(key)
         if mine:
             return a.categorizer.canonical(mine), "the category you set for this merchant"
+        if varies:
+            return None, ""
         charges = Counter(t.category for t in a.txns if t.merchant == key and t.category != analytics.UNCATEGORIZED)
         if charges:
             return charges.most_common(1)[0][0], "what its statement charges are"
@@ -1782,6 +1794,8 @@ def charge_items(a, months: list[str]) -> tuple[dict[str, list], dict[str, list]
                 out.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
             elif t.flow == "income":
                 into.setdefault(t.category, []).append(dict(txn=t, date=t.posted, amount=t.amount_cents))
+            if t.fee_cents:
+                out.setdefault(a.fee_category, []).append(dict(fee=t, date=t.posted, amount=-t.fee_cents))
     for m in (m for m in months if a.flows[m].provisional):
         for s in a.provisional_rows.get(m, []):
             cat = a.categorizer.canonical(s.category)
@@ -1862,6 +1876,8 @@ def year_compare(a, months: list[str], *, same_accounts: bool = False) -> dict |
             for t in a.txns:
                 if t.month == m and t.account in keep and t.flow in ("spending", "refund"):
                     into[t.category] -= t.amount_cents
+                if t.month == m and t.account in keep and t.fee_cents:
+                    into[a.fee_category] += t.fee_cents
         return True
     for m in months:
         if add_month(m, totals[m[:4]]):

@@ -22,6 +22,12 @@
           <button type="submit" class="secondary" formaction="{{ url_for('merchant_category') }}"
                   title="Every transaction from {{ title(t.merchant) }}, in and out, past and future ({{ mn }} so far)">Merchant ({{ mn }})</button>
         </form></td></tr>
+      {% elif i.fee %}{% set t = i.fee %}<tr>
+        <td class="nowrap">{{ t.posted }}</td>
+        <td>Instant-transfer fee<br><span class="muted small">taken out of {{ t.description }}</span></td>
+        <td class="muted">{{ t.account }}</td>
+        <td class="num out">{{ (0 - t.fee_cents) | flow }}</td>
+        <td class="muted small log-note">The difference between what was sent and what arrived.</td></tr>
       {% else %}{% set s = i.row %}<tr>
         <td class="nowrap">{% if s.day_known %}{{ s.entry_date }}{% else %}{{ s.entry_date.strftime("%Y-%m") }} (monthly){% endif %}</td>
         <td>{{ s.vendor }}</td><td class="muted">Spending log ({{ s.tab }})</td>

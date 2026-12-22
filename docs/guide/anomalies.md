@@ -78,7 +78,8 @@ Nothing is stored in between, so once the statements arrive the month is simply 
 - **At a different amount**: same vendor words, in the date window, amount within 30% and $50. Still a match: the
   charge gets your category and vendor name, and the difference is listed for reference.
 - **Set aside** (not expected in the log): two opposite amounts in two of your accounts within 4 days (a card
-  payment seen from both sides, a transfer to savings); a charge and its refund on the same account, unless the charge
+  payment seen from both sides, a transfer to savings), or an Apple Cash transfer that arrived less its
+  [instant-transfer fee](cash-flow.md#apple-cash); a charge and its refund on the same account, unless the charge
   itself is logged (then the refund should be too); and descriptions matching the
   [transfer and ignore patterns](../reference/configuration.md#reconcile). A logged transfer still matches it.
 

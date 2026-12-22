@@ -156,6 +156,10 @@ class Categorizer:
                 return self._yours(rule)
         return None
 
+    def builtin(self, category: str) -> str:
+        """The category of yours that a built-in one means ("Fees" lands on your "Bank fees")."""
+        return next((self._yours(r) for r in self.rules if r.category == category), self.canonical(category))
+
     def _yours(self, rule: Rule) -> str:
         """The built-in rule's category, or the category of yours it means (most-used one if several)."""
         if rule.category == NOT_SPENDING:
